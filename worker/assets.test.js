@@ -4,8 +4,8 @@ import worker from "./index.js";
 
 // The page links the hashed build from worker/prepare-assets.mjs. Those files are
 // immutable; the unhashed paths older pages and service workers ask for still work.
-const HOST = "https://specs.neilsriv.tech";
-const OPEN = { ...env, AUTH_MODE: "open", HUMAN_EMAILS: "neil@neilsriv.tech" };
+const HOST = "https://mdview.example.com";
+const OPEN = { ...env, AUTH_MODE: "open", HUMAN_EMAILS: "human@example.com" };
 
 describe("hashed assets", () => {
   it("serves a page that links only hashed scripts and stylesheets", async () => {

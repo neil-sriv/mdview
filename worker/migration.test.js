@@ -8,7 +8,7 @@ import worker from "./index.js";
 const V1 = "Keep this paragraph.\n";
 const V2 = "Keep this paragraph.\n\nAdded later.\n";
 const KEY = "demo/note.md";
-const HOST = "https://specs.neilsriv.tech";
+const HOST = "https://mdview.example.com";
 const KID = "migration-key";
 
 let privateKey;
@@ -43,7 +43,7 @@ describe("import", () => {
     const admin = await sign(await baseClaims({ common_name: "admin-token" }));
     const agent = await sign(await baseClaims({ common_name: "agent-token" }));
     const backup = await sign(await baseClaims({ common_name: "backup-token" }));
-    const human = await sign(await baseClaims({ email: "neil@neilsriv.tech" }));
+    const human = await sign(await baseClaims({ email: "human@example.com" }));
 
     expect((await call("POST", "/internal/import", { token: agent, body: payload })).status).toBe(403);
     expect((await call("POST", "/internal/import", { token: backup, body: payload })).status).toBe(403);

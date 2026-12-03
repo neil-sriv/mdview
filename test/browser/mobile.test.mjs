@@ -9,8 +9,8 @@ const chrome = sharedChrome();
 
 async function setup(t, { width = 390, height = 844 } = {}) {
   const viewer = await startViewer({
-    files: { "agent-brain/plan.md": `# Plan\n\n${LONG}\n`, "readme.md": "# Readme\n" },
-    initial: "agent-brain/plan.md",
+    files: { "handbook/plan.md": `# Plan\n\n${LONG}\n`, "readme.md": "# Readme\n" },
+    initial: "handbook/plan.md",
     port: 47850,
   });
   t.after(() => viewer.close());

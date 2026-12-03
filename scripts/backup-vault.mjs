@@ -3,8 +3,10 @@
  * One backup pass. A systemd timer on the box runs this every 5 minutes
  * with the read-only backup token. See MIGRATION.md.
  *
- *   MDVIEW_URL                  https://specs.neilsriv.tech
- *   MDVIEW_VAULT                /home/box/vaults/agent-brain
+ *   MDVIEW_URL                  https://mdview.example.com
+ *   MDVIEW_VAULT                the vault folder, for example /srv/vault
+ *   MDVIEW_VAULT_LAYOUT         optional, where the vault keeps <project>/<file>.md
+ *                               (default: {project}; for example projects/{project}/specs)
  *   MDVIEW_ACCESS_CLIENT_ID     backup service token
  *   MDVIEW_ACCESS_CLIENT_SECRET
  *   MDVIEW_BACKUP_KEY           the backup key, when the Worker runs AUTH_MODE=open

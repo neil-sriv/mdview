@@ -34,7 +34,7 @@ test("doc paths round-trip through viewer URLs", () => {
 test("an empty viewer path loads the initial doc and does not request /api/doc?path=", () => {
   assert.equal(docRequestPath("notes/plan.md", "README.md"), "notes/plan.md");
   assert.equal(docRequestPath("", "README.md"), "README.md");
-  assert.equal(docRequestPath("/", "agent-brain/how-it-works.md"), "agent-brain/how-it-works.md");
+  assert.equal(docRequestPath("/", "handbook/how-it-works.md"), "handbook/how-it-works.md");
   assert.equal(docRequestPath("", ""), "");
   assert.equal(docRequestPath(undefined, ""), "");
 });

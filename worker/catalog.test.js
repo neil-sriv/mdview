@@ -4,8 +4,8 @@ import worker from "./index.js";
 
 // The service worker's offline sync reads /api/docs. On the Worker it lists R2,
 // not a disk, and each entry's etag is the spec's sha256.
-const HOST = "https://specs.neilsriv.tech";
-const OPEN = { ...env, AUTH_MODE: "open", HUMAN_EMAILS: "neil@neilsriv.tech" };
+const HOST = "https://mdview.example.com";
+const OPEN = { ...env, AUTH_MODE: "open", HUMAN_EMAILS: "human@example.com" };
 
 beforeEach(async () => {
   const listed = await env.BUCKET.list();

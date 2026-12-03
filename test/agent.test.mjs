@@ -12,6 +12,7 @@ import { FsDocSource } from "../lib/docs.mjs";
 import { toRequest, writeNodeResponse } from "../lib/server.mjs";
 import { startServer } from "../lib/server.mjs";
 import { openAsyncStore, openStore } from "../lib/store.mjs";
+import { vaultLayout } from "../lib/vault-layout.mjs";
 
 const AGENT = { kind: "agent", author: "spec-agent", session: null };
 const HUMAN = { kind: "human", author: "adam", session: null };
@@ -65,13 +66,21 @@ after(async () => {
   await store.close();
 });
 
-test("remote doc args accept a project key or the vault specs path", () => {
-  assert.equal(remoteDocKey("agent-brain/plan.md"), "agent-brain/plan.md");
-  assert.equal(remoteDocKey("projects/agent-brain/specs/plan.md"), "agent-brain/plan.md");
-  assert.equal(remoteDocKey("projects/agent-brain/specs/sub/plan.md"), "agent-brain/sub/plan.md");
-  assert.equal(remoteDocKey("/home/box/vault/projects/agent-brain/specs/plan.md"), "agent-brain/plan.md");
-  assert.equal(remoteDocKey("projects/agent-brain/specs"), "agent-brain");
-  assert.equal(remoteDocKey("projects/agent-brain/specs/"), "agent-brain");
+test("remote doc args accept a project key or its path in the vault layout", () => {
+  const layout = vaultLayout("projects/{project}/specs");
+  assert.equal(remoteDocKey("handbook/plan.md", layout), "handbook/plan.md");
+  assert.equal(remoteDocKey("projects/handbook/specs/plan.md", layout), "handbook/plan.md");
+  assert.equal(remoteDocKey("projects/handbook/specs/sub/plan.md", layout), "handbook/sub/plan.md");
+  assert.equal(remoteDocKey("/srv/vault/projects/handbook/specs/plan.md", layout), "handbook/plan.md");
+  assert.equal(remoteDocKey("projects/handbook/specs", layout), "handbook");
+  assert.equal(remoteDocKey("projects/handbook/specs/", layout), "handbook");
+});
+
+test("with the default layout a remote doc arg is the key itself", () => {
+  assert.equal(remoteDocKey("handbook/plan.md"), "handbook/plan.md");
+  assert.equal(remoteDocKey("./handbook/plan.md"), "handbook/plan.md");
+  assert.equal(remoteDocKey("handbook/"), "handbook");
+  assert.equal(remoteDocKey("projects/handbook/specs/plan.md"), "projects/handbook/specs/plan.md");
 });
 
 test("an agent opens a thread, and a replayed requestId does not open another", async () => {
@@ -296,10 +305,10 @@ test("wait returns the threads that are waiting, or 204 when the timeout passes"
 test("mdview comments talks to the handler when MDVIEW_URL is set", async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mdview-remote-"));
   const remoteHome = await fs.mkdtemp(path.join(os.tmpdir(), "mdview-remote-home-"));
-  await fs.mkdir(path.join(dir, "agent-brain"), { recursive: true });
-  await fs.writeFile(path.join(dir, "agent-brain", "plan.md"), "Plan the rollout.\n");
-  await fs.writeFile(path.join(dir, "agent-brain", "other.md"), "Other paragraph.\n");
-  await fs.writeFile(path.join(dir, "agent-brain", "quiet.md"), "Quiet.\n");
+  await fs.mkdir(path.join(dir, "handbook"), { recursive: true });
+  await fs.writeFile(path.join(dir, "handbook", "plan.md"), "Plan the rollout.\n");
+  await fs.writeFile(path.join(dir, "handbook", "other.md"), "Other paragraph.\n");
+  await fs.writeFile(path.join(dir, "handbook", "quiet.md"), "Quiet.\n");
   const remoteStore = await openAsyncStore(remoteHome);
   const remoteDocs = new FsDocSource(dir);
   const seen = [];
@@ -347,6 +356,7 @@ test("mdview comments talks to the handler when MDVIEW_URL is set", async () => 
         MDVIEW_URL: url,
         MDVIEW_HOME: remoteHome,
         MDVIEW_AUTHOR: "spec-agent",
+        MDVIEW_VAULT_LAYOUT: "projects/{project}/specs",
         MDVIEW_ACCESS_CLIENT_ID: "client-id",
         MDVIEW_ACCESS_CLIENT_SECRET: "client-secret",
       },
@@ -355,12 +365,12 @@ test("mdview comments talks to the handler when MDVIEW_URL is set", async () => 
   }
 
   try {
-    const vault = await comments(["add", "projects/agent-brain/specs/plan.md", "--line", "1", "-m", "from the vault path"]);
-    const key = await comments(["add", "agent-brain/other.md", "--quote", "Other", "-m", "from the project key"]);
+    const vault = await comments(["add", "projects/handbook/specs/plan.md", "--line", "1", "-m", "from the vault path"]);
+    const key = await comments(["add", "handbook/other.md", "--quote", "Other", "-m", "from the project key"]);
     assert.equal(vault.status, 0, vault.err);
     assert.equal(key.status, 0, key.err);
-    assert.match(vault.out, /Started thread #\d+ on line 1 of agent-brain\/plan\.md/);
-    assert.match(key.out, /Started thread #\d+ on line 1 of agent-brain\/other\.md/);
+    assert.match(vault.out, /Started thread #\d+ on line 1 of handbook\/plan\.md/);
+    assert.match(key.out, /Started thread #\d+ on line 1 of handbook\/other\.md/);
 
     const posts = seen.filter((hit) => hit.url === "/api/agent/threads");
     assert.ok(posts.length >= 2);
@@ -377,7 +387,7 @@ test("mdview comments talks to the handler when MDVIEW_URL is set", async () => 
     for (const id of ids) assert.match(id, UUID);
     assert.equal(new Set(ids).size, ids.length);
 
-    const listed = await comments(["list", "projects/agent-brain/specs", "--json"]);
+    const listed = await comments(["list", "projects/handbook/specs", "--json"]);
     const threads = JSON.parse(listed.out).flatMap((doc) => doc.threads);
     assert.equal(listed.status, 0, listed.err);
     assert.deepEqual(
@@ -399,7 +409,7 @@ test("mdview comments talks to the handler when MDVIEW_URL is set", async () => 
     assert.equal(asHuman.status, 1);
     assert.match(asHuman.err, /agent token/);
 
-    const other = await remoteDocs.resolve("agent-brain/other.md");
+    const other = await remoteDocs.resolve("handbook/other.md");
     await remoteStore.createThread({
       file: other.key,
       content: await remoteDocs.readText(other.file),
@@ -407,14 +417,14 @@ test("mdview comments talks to the handler when MDVIEW_URL is set", async () => 
       body: "A human question.",
       author: { name: "adam", kind: "human" },
     });
-    const waiting = await comments(["wait", "agent-brain/other.md", "--timeout", "5s"]);
+    const waiting = await comments(["wait", "handbook/other.md", "--timeout", "5s"]);
     assert.equal(waiting.status, 0, waiting.err);
     assert.match(waiting.out, /A human question/);
     assert.doesNotMatch(waiting.out, /waiting for comments/);
 
-    const quiet = await comments(["wait", "agent-brain/quiet.md", "--timeout", "1s"]);
+    const quiet = await comments(["wait", "handbook/quiet.md", "--timeout", "1s"]);
     assert.equal(quiet.status, 3);
-    assert.match(quiet.out, /Nothing waited on the agent in agent-brain\/quiet\.md after 1s/);
+    assert.match(quiet.out, /Nothing waited on the agent in handbook\/quiet\.md after 1s/);
   } finally {
     server.closeAllConnections();
     server.close();

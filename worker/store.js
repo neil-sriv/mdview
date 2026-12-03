@@ -153,7 +153,7 @@ export class PeanutStore extends DurableObject {
       const db = doSqlite(ctx.storage);
       db.exec(OUTBOX_SQL);
       this.#db = db;
-      this.#peanut = Comments.open(withOutbox(db, { publicHost: env.PUBLIC_HOST }), registry);
+      this.#peanut = Comments.open(withOutbox(db, { publicHost: env.PUBLIC_HOST, vaultLayout: env.VAULT_LAYOUT || undefined }), registry);
     });
   }
 

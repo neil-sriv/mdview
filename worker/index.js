@@ -1,6 +1,6 @@
 /**
- * specs.neilsriv.tech. Access is checked here; handle() is the same viewer
- * the Mac runs. The change feed polls changeToken every 2s, which is also
+ * The hosted Worker, on PUBLIC_HOST. Access is checked here; handle() is
+ * the same viewer the Mac runs. The change feed polls changeToken every 2s, which is also
  * how long an agent wait waits between checks: both are RPCs into the one
  * store object, and onWrite cannot cross that boundary.
  */

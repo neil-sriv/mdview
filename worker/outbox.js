@@ -10,6 +10,8 @@
  * and the minute cron for anything still due.
  */
 
+import { DEFAULT_VAULT_LAYOUT, vaultLayout as parseLayout, vaultPathForKey } from "../lib/vault-layout.mjs";
+
 export const OUTBOX_SQL = `CREATE TABLE IF NOT EXISTS mdview_outbox (
   id           INTEGER PRIMARY KEY,
   message_id   INTEGER UNIQUE,
@@ -20,7 +22,7 @@ export const OUTBOX_SQL = `CREATE TABLE IF NOT EXISTS mdview_outbox (
   delivered_at TEXT
 )`;
 
-const MESSAGE_INSERT = "INSERT INTO messages (thread_id, revision_id, author, author_kind, session, body, created_at, sent_at)";
+const MESSAGE_INSERT = "INSERT INTO messages (uid, thread_id, revision_id, author, author_kind, session, body, created_at, sent_at)";
 const SEND_PENDING = "UPDATE messages SET sent_at = ? WHERE sent_at IS NULL";
 const BRAND = Symbol.for("peanut.db");
 
@@ -41,12 +43,13 @@ export function clip(text, max) {
 
 /**
  * The JSON `comment-notify.mjs` posts, plus `deliveryId` (the message id) and
- * `link` (`https://<PUBLIC_HOST>/view/<key>`). One row is one message, so
+ * `link` (`https://<PUBLIC_HOST>/view/<key>`). `vaultPath` is the key in
+ * VAULT_LAYOUT (worker/wrangler.jsonc). One row is one message, so
  * `threads` has that one thread and `newFromNeil` has that one body.
  * `heading` and `lines` start empty. Delivery fills them from the thread,
  * because peanut computes placement on read and it is not stored. `host` is `worker`.
  */
-export function notifyPayload({ key, threadId, messageId, body, quote, status, publicHost, at, recent, heading = "", lines = "" }) {
+export function notifyPayload({ key, threadId, messageId, body, quote, status, publicHost, vaultLayout = DEFAULT_VAULT_LAYOUT, at, recent, heading = "", lines = "" }) {
   const [project, ...rest] = String(key).split("/");
   const file = rest.join("/");
   const link = `https://${publicHost}/view/${key}`;
@@ -61,7 +64,7 @@ export function notifyPayload({ key, threadId, messageId, body, quote, status, p
       {
         project,
         file,
-        vaultPath: `projects/${project}/specs/${file}`,
+        vaultPath: vaultPathForKey(parseLayout(vaultLayout), key),
         url: link,
         threadId,
         status: status ?? "open",
@@ -83,7 +86,9 @@ function compact(sql) {
  * `db` is doSqlite(). `payload` builds the stored JSON (tests pass one that
  * throws, to prove the send rolls back with the row).
  */
-export function withOutbox(db, { publicHost, payload = notifyPayload } = {}) {
+export function withOutbox(db, { publicHost, vaultLayout = DEFAULT_VAULT_LAYOUT, payload: build = notifyPayload } = {}) {
+  parseLayout(vaultLayout);
+  const payload = (fields) => build({ ...fields, vaultLayout });
   const wrapped = {
     kind: db.kind,
     exec: (sql) => db.exec(sql),
@@ -94,9 +99,9 @@ export function withOutbox(db, { publicHost, payload = notifyPayload } = {}) {
       if (!result.changes) return result;
       const text = compact(sql);
       if (text.startsWith(MESSAGE_INSERT)) {
-        const sentAt = params[7];
-        if (sentAt != null && params[3] === "human") {
-          enqueueOne(db, { threadId: params[0], author: params[2], body: params[5], publicHost, payload });
+        const sentAt = params[8];
+        if (sentAt != null && params[4] === "human") {
+          enqueueOne(db, { threadId: params[1], author: params[3], body: params[6], publicHost, payload });
         }
       } else if (text === SEND_PENDING) {
         enqueueSent(db, params[0], publicHost, payload);

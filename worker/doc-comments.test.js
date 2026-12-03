@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 import worker from "./index.js";
 
 // /api/doc?comments=1 answers the doc and its threads in one round trip.
-const HOST = "https://specs.neilsriv.tech";
+const HOST = "https://mdview.example.com";
 const KEY = "demo/threads.md";
 const DOC = "# Threads\n\nKeep this paragraph.\n";
-const OPEN = { ...env, AUTH_MODE: "open", HUMAN_EMAILS: "neil@neilsriv.tech" };
+const OPEN = { ...env, AUTH_MODE: "open", HUMAN_EMAILS: "human@example.com" };
 
 beforeEach(async () => {
   const listed = await env.BUCKET.list();

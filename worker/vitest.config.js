@@ -9,7 +9,10 @@ export default defineConfig({
       miniflare: {
         bindings: {
           AUTH_MODE: "access",
-          HUMAN_EMAILS: "neil@neilsriv.tech",
+          PUBLIC_HOST: "mdview.example.com",
+          TEAM_DOMAIN: "https://test-team.cloudflareaccess.com",
+          HUMAN_EMAILS: "human@example.com",
+          VAULT_LAYOUT: "projects/{project}/specs",
           AGENT_TOKEN_IDS: "agent-token",
           BACKUP_TOKEN_ID: "backup-token",
           ADMIN_TOKEN_ID: "admin-token",

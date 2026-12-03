@@ -9,7 +9,7 @@ import { backoffMs, OUTBOX_SQL, withOutbox } from "./outbox.js";
 
 const DOC = "Keep this paragraph.\n";
 const KEY = "demo/note.md";
-const HOST = "https://specs.neilsriv.tech";
+const HOST = "https://mdview.example.com";
 const KID = "test-key";
 
 const webhook = { status: 200, script: [], bodies: [], headers: [] };
@@ -59,14 +59,14 @@ describe("access", () => {
     const api = await call("GET", `/api/comments?path=${encodeURIComponent(KEY)}`);
 
     expect(head.status).toBe(302);
-    expect(head.headers.get("location")).toContain("https://neilsriv.cloudflareaccess.com/cdn-cgi/access/login");
+    expect(head.headers.get("location")).toContain("https://test-team.cloudflareaccess.com/cdn-cgi/access/login");
     expect(head.headers.get("location")).toContain("redirect_url=");
     expect(api.status).toBe(401);
     expect(api.json.error).toMatch(/Sign in/);
   });
 
   it("rejects a forged JWT with 401", async () => {
-    const token = await sign(await baseClaims({ email: "neil@neilsriv.tech" }), otherKey);
+    const token = await sign(await baseClaims({ email: "human@example.com" }), otherKey);
     const api = await call("GET", "/api/info", { token });
     const head = await call("HEAD", "/", { token });
 
@@ -75,7 +75,7 @@ describe("access", () => {
   });
 
   it("maps a human email and an agent token, and refuses anyone else", async () => {
-    const human = await sign(await baseClaims({ email: "Neil@neilsriv.tech" }));
+    const human = await sign(await baseClaims({ email: "Human@example.com" }));
     const agent = await sign(await baseClaims({ common_name: "agent-token" }));
     const admin = await sign(await baseClaims({ common_name: "admin-token" }));
     const stranger = await sign(await baseClaims({ email: "someone@example.com" }));
@@ -90,7 +90,7 @@ describe("access", () => {
 
 describe("reads", () => {
   it("reads a spec and the manifest from R2", async () => {
-    const token = await sign(await baseClaims({ email: "neil@neilsriv.tech" }));
+    const token = await sign(await baseClaims({ email: "human@example.com" }));
     const doc = await call("GET", `/api/doc?path=${encodeURIComponent(KEY)}`, { token });
     const tree = await call("GET", "/api/tree", { token });
     const outside = await call("GET", "/api/doc?path=../../etc/passwd", { token });
@@ -147,7 +147,7 @@ describe("writes", () => {
   });
 
   it("shows a human batch of 10 whole or not at all", async () => {
-    const human = await sign(await baseClaims({ email: "neil@neilsriv.tech" }));
+    const human = await sign(await baseClaims({ email: "human@example.com" }));
     const agent = await sign(await baseClaims({ common_name: "agent-token" }));
     const sha = await digest(DOC);
     for (let i = 0; i < 10; i++) {
@@ -223,7 +223,7 @@ describe("writes", () => {
   });
 
   it("refuses a human write from another origin", async () => {
-    const token = await sign(await baseClaims({ email: "neil@neilsriv.tech" }));
+    const token = await sign(await baseClaims({ email: "human@example.com" }));
     const res = await call("POST", "/api/comments", {
       token,
       origin: false,
@@ -243,7 +243,7 @@ describe("webhook", () => {
 
   it("fails the webhook twice, then delivers one deliveryId", async () => {
     const agent = await sign(await baseClaims({ common_name: "agent-token" }));
-    const human = await sign(await baseClaims({ email: "neil@neilsriv.tech" }));
+    const human = await sign(await baseClaims({ email: "human@example.com" }));
     const created = await agentCreate(agent, "webhook");
     webhook.bodies = [];
     webhook.script = [500, 500, 200];
@@ -295,7 +295,7 @@ describe("webhook", () => {
       const raw = doSqlite(state.storage);
       raw.exec(OUTBOX_SQL);
       const db = withOutbox(raw, {
-        publicHost: "specs.neilsriv.tech",
+        publicHost: "mdview.example.com",
         payload() {
           throw new Error("webhook payload failed");
         },
@@ -308,10 +308,10 @@ describe("webhook", () => {
         anchorType: "markdown.block",
         spec: { blockIndex: 0 },
         body: "A note",
-        author: { name: "neil@neilsriv.tech", kind: "human" },
+        author: { name: "human@example.com", kind: "human" },
         pending: true,
       });
-      await expect(store.sendPending({ name: "neil@neilsriv.tech", kind: "human" })).rejects.toThrow(/payload failed/);
+      await expect(store.sendPending({ name: "human@example.com", kind: "human" })).rejects.toThrow(/payload failed/);
       expect(await store.pendingCount()).toBe(1);
       expect(Number(raw.get("SELECT count(*) AS n FROM mdview_outbox").n)).toBe(0);
     });
@@ -324,7 +324,7 @@ describe("specs", () => {
     const created = await call("POST", "/api/specs", {
       token,
       author: "spec-agent",
-      body: { key: "agent-brain/plan.md", content: "Keep this paragraph.\n", requestId: "spec-new" },
+      body: { key: "handbook/plan.md", content: "Keep this paragraph.\n", requestId: "spec-new" },
     });
     expect(created.status).toBe(201);
     const first = created.json.sha256;
@@ -332,20 +332,20 @@ describe("specs", () => {
     const again = await call("POST", "/api/specs", {
       token,
       author: "spec-agent",
-      body: { key: "agent-brain/plan.md", content: "nope\n", requestId: "spec-new-2" },
+      body: { key: "handbook/plan.md", content: "nope\n", requestId: "spec-new-2" },
     });
     expect(again.status).toBe(409);
 
     const next = "Keep this paragraph.\n\nA new line.\n";
     const other = "Keep this paragraph.\n\nOther.\n";
     const [won, lost] = await Promise.all([
-      call("PUT", "/api/specs/agent-brain/plan.md", {
+      call("PUT", "/api/specs/handbook/plan.md", {
         token,
         author: "spec-agent",
         body: { content: next, requestId: "spec-put-a" },
         headers: { "if-match": `"${first}"` },
       }),
-      call("PUT", "/api/specs/agent-brain/plan.md", {
+      call("PUT", "/api/specs/handbook/plan.md", {
         token,
         author: "spec-agent",
         body: { content: other, requestId: "spec-put-b" },
@@ -361,15 +361,15 @@ describe("specs", () => {
     const winnerText = winner === (await digest(next)) ? next : other;
     expect(stale[0].json.current.content).toBe(winnerText);
 
-    const old = await call("GET", `/api/specs/agent-brain/plan.md/revisions/${first}`, { token, author: "spec-agent" });
-    const saved = await call("GET", `/api/specs/agent-brain/plan.md/revisions/${winner}`, { token, author: "spec-agent" });
+    const old = await call("GET", `/api/specs/handbook/plan.md/revisions/${first}`, { token, author: "spec-agent" });
+    const saved = await call("GET", `/api/specs/handbook/plan.md/revisions/${winner}`, { token, author: "spec-agent" });
     expect(old.text).toBe("Keep this paragraph.\n");
     expect(saved.text).toBe(winnerText);
-    const current = await call("GET", "/api/specs/agent-brain/plan.md", { token, author: "spec-agent" });
+    const current = await call("GET", "/api/specs/handbook/plan.md", { token, author: "spec-agent" });
     expect(current.text).toBe(winnerText);
     expect(current.headers.get("etag")).toBe(`"${winner}"`);
 
-    const replay = await call("PUT", "/api/specs/agent-brain/plan.md", {
+    const replay = await call("PUT", "/api/specs/handbook/plan.md", {
       token,
       author: "spec-agent",
       body: { content: "entirely different\n", requestId: ok[0] === won ? "spec-put-a" : "spec-put-b" },
@@ -377,7 +377,7 @@ describe("specs", () => {
     });
     expect(replay.status).toBe(200);
     expect(replay.json.sha256).toBe(winner);
-    expect((await call("GET", "/api/specs/agent-brain/plan.md", { token, author: "spec-agent" })).text).toBe(winnerText);
+    expect((await call("GET", "/api/specs/handbook/plan.md", { token, author: "spec-agent" })).text).toBe(winnerText);
   });
 
   it("refuses a save without If-Match and every write from the backup token", async () => {
@@ -386,10 +386,10 @@ describe("specs", () => {
     const created = await call("POST", "/api/specs", {
       token: agent,
       author: "spec-agent",
-      body: { key: "agent-brain/locked.md", content: "Locked.\n", requestId: "locked-new" },
+      body: { key: "handbook/locked.md", content: "Locked.\n", requestId: "locked-new" },
     });
     expect(created.status).toBe(201);
-    const missing = await call("PUT", "/api/specs/agent-brain/locked.md", {
+    const missing = await call("PUT", "/api/specs/handbook/locked.md", {
       token: agent,
       author: "spec-agent",
       body: { content: "x\n", requestId: "no-match" },
@@ -397,9 +397,9 @@ describe("specs", () => {
     expect(missing.status).toBe(428);
 
     const writes = [
-      ["POST", "/api/specs", { key: "agent-brain/other.md", content: "x\n", requestId: "backup-new" }],
-      ["PUT", "/api/specs/agent-brain/locked.md", { content: "x\n", requestId: "backup-put" }],
-      ["POST", "/api/specs/agent-brain/locked.md/move", { to: "agent-brain/archive/locked.md", requestId: "backup-move" }],
+      ["POST", "/api/specs", { key: "handbook/other.md", content: "x\n", requestId: "backup-new" }],
+      ["PUT", "/api/specs/handbook/locked.md", { content: "x\n", requestId: "backup-put" }],
+      ["POST", "/api/specs/handbook/locked.md/move", { to: "handbook/archive/locked.md", requestId: "backup-move" }],
       ["POST", "/api/comments", { path: KEY, sha: await digest(DOC), blockIndex: 0, body: "no", requestId: "backup-comment" }],
       ["POST", "/api/comments/batch/send", { requestId: "backup-batch" }],
     ];
@@ -411,9 +411,9 @@ describe("specs", () => {
       });
       expect(res.status, pathname).toBe(403);
     }
-    const listed = await call("GET", "/api/specs?project=agent-brain", { token: backup });
+    const listed = await call("GET", "/api/specs?project=handbook", { token: backup });
     expect(listed.status).toBe(200);
-    expect(listed.json.specs.some((spec) => spec.key === "agent-brain/locked.md")).toBe(true);
+    expect(listed.json.specs.some((spec) => spec.key === "handbook/locked.md")).toBe(true);
   });
 
   it("keeps a thread's excerpt after a save, on the old revision too", async () => {
@@ -422,17 +422,17 @@ describe("specs", () => {
     const created = await call("POST", "/api/specs", {
       token,
       author: "spec-agent",
-      body: { key: "agent-brain/anchor.md", content, requestId: "anchor-new" },
+      body: { key: "handbook/anchor.md", content, requestId: "anchor-new" },
     });
     expect(created.status).toBe(201);
     const thread = await call("POST", "/api/agent/threads", {
       token,
       author: "spec-agent",
-      body: { path: "agent-brain/anchor.md", quote: "Anchor this", message: "Please keep this.", requestId: "anchor-thread" },
+      body: { path: "handbook/anchor.md", quote: "Anchor this", message: "Please keep this.", requestId: "anchor-thread" },
     });
     expect(thread.status).toBe(201);
     const edited = "Anchor this paragraph.\n\nAdded later.\n";
-    const saved = await call("PUT", "/api/specs/agent-brain/anchor.md", {
+    const saved = await call("PUT", "/api/specs/handbook/anchor.md", {
       token,
       author: "spec-agent",
       body: { content: edited, requestId: "anchor-put" },
@@ -442,7 +442,7 @@ describe("specs", () => {
     const shown = await call("GET", `/api/agent/threads/${thread.json.id}`, { token, author: "spec-agent" });
     expect(shown.json.thread.source).toBe("Anchor this paragraph.");
     expect(shown.json.thread.state).not.toBe("outdated");
-    const old = await call("GET", `/api/specs/agent-brain/anchor.md/revisions/${created.json.sha256}`, { token, author: "spec-agent" });
+    const old = await call("GET", `/api/specs/handbook/anchor.md/revisions/${created.json.sha256}`, { token, author: "spec-agent" });
     expect(old.text).toBe(content);
   });
 });
@@ -476,7 +476,7 @@ describe("cron", () => {
   it("retries a due webhook from the minute cron", async () => {
     webhook.script = [500];
     const agent = await sign(await baseClaims({ common_name: "agent-token" }));
-    const human = await sign(await baseClaims({ email: "neil@neilsriv.tech" }));
+    const human = await sign(await baseClaims({ email: "human@example.com" }));
     const created = await agentCreate(agent, "cron-deliver");
     const reply = await call("POST", `/api/comments/${created.json.id}/messages`, { token: human, body: { body: "From the cron." } });
     expect(reply.status).toBe(200);

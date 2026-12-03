@@ -35,33 +35,33 @@ function memoryStorage() {
 
 test("the editor accepts the same spec keys as the server", () => {
   const samples = [
-    "agent-brain/plan.md",
-    "agent-brain/archive/plan.md",
-    "agent-brain/a.note_1.md",
-    "agent-brain/sub/plan.md",
-    "agent-brain/archive/nested/plan.md",
+    "handbook/plan.md",
+    "handbook/archive/plan.md",
+    "handbook/a.note_1.md",
+    "handbook/sub/plan.md",
+    "handbook/archive/nested/plan.md",
     "Agent-Brain/plan.md",
     "plan.md",
     "../etc/passwd",
-    "agent-brain/../plan.md",
+    "handbook/../plan.md",
   ];
   for (const sample of samples) assert.equal(validSpecKey(sample), serverKey(sample), sample);
 });
 
 test("an edit save sends If-Match of the loaded etag, and a create does not", () => {
-  const edit = saveRequest({ mode: "edit", key: "agent-brain/plan.md", content: "Mine.\n", etag: SHA_A, requestId: "req-1" });
+  const edit = saveRequest({ mode: "edit", key: "handbook/plan.md", content: "Mine.\n", etag: SHA_A, requestId: "req-1" });
   assert.equal(edit.method, "PUT");
-  assert.equal(edit.url, "/api/specs/agent-brain/plan.md");
+  assert.equal(edit.url, "/api/specs/handbook/plan.md");
   assert.equal(edit.headers["If-Match"], `"${SHA_A}"`);
   assert.deepEqual(edit.body, { content: "Mine.\n", requestId: "req-1" });
-  assert.equal(saveRequest({ mode: "edit", key: "agent-brain/plan.md", content: "x", etag: null, requestId: "req-2" }), null);
+  assert.equal(saveRequest({ mode: "edit", key: "handbook/plan.md", content: "x", etag: null, requestId: "req-2" }), null);
 
-  const created = saveRequest({ mode: "create", key: "agent-brain/new.md", content: "Hello.\n", requestId: "req-3" });
+  const created = saveRequest({ mode: "create", key: "handbook/new.md", content: "Hello.\n", requestId: "req-3" });
   assert.equal(created.method, "POST");
   assert.equal(created.url, "/api/specs");
   assert.equal(created.headers["If-Match"], undefined);
-  assert.deepEqual(created.body, { key: "agent-brain/new.md", content: "Hello.\n", requestId: "req-3" });
-  assert.equal(specUrl("agent-brain/archive/plan.md"), "/api/specs/agent-brain/archive/plan.md");
+  assert.deepEqual(created.body, { key: "handbook/new.md", content: "Hello.\n", requestId: "req-3" });
+  assert.equal(specUrl("handbook/archive/plan.md"), "/api/specs/handbook/archive/plan.md");
 });
 
 test("an etag header is the sha it quotes", () => {
@@ -73,7 +73,7 @@ test("an etag header is the sha it quotes", () => {
 });
 
 test("a 412 keeps the draft beside the current text, and the same text counts as saved", () => {
-  const session = { mode: "edit", key: "agent-brain/plan.md", text: "Mine.\n", etag: SHA_A, base: "Original.\n", previous: null, conflict: null };
+  const session = { mode: "edit", key: "handbook/plan.md", text: "Mine.\n", etag: SHA_A, base: "Original.\n", previous: null, conflict: null };
   const conflict = applySaveResult(session, { status: 412, body: { error: "stale", message: "stale", current: { sha256: SHA_B, content: "Theirs.\n" } } });
   assert.equal(conflict.view, "conflict");
   assert.equal(conflict.session.text, "Mine.\n");
@@ -94,7 +94,7 @@ test("a 412 keeps the draft beside the current text, and the same text counts as
 test("overwrite reviews the current sha, and reload keeps the replaced draft", () => {
   const session = {
     mode: "edit",
-    key: "agent-brain/plan.md",
+    key: "handbook/plan.md",
     text: "Mine.\n",
     etag: SHA_A,
     base: "Original.\n",
@@ -116,9 +116,9 @@ test("overwrite reviews the current sha, and reload keeps the replaced draft", (
 
 test("a create that finds an existing key becomes the same review", () => {
   const session = beginCreate(null);
-  session.key = "agent-brain/plan.md";
+  session.key = "handbook/plan.md";
   session.text = "Mine.\n";
-  const exists = applySaveResult(session, { status: 409, body: { error: "exists", message: "A spec already exists at agent-brain/plan.md." } });
+  const exists = applySaveResult(session, { status: 409, body: { error: "exists", message: "A spec already exists at handbook/plan.md." } });
   assert.equal(exists.view, "exists");
   const review = conflictWith(session, { sha256: SHA_B, content: "Theirs.\n" }, existsMessage(session.key));
   assert.equal(review.text, "Mine.\n");
@@ -128,11 +128,11 @@ test("a create that finds an existing key becomes the same review", () => {
 
 test("a draft stays stored until a save clears it, and a refresh can reopen it", () => {
   const storage = memoryStorage();
-  const draft = { mode: "edit", key: "agent-brain/plan.md", text: "Mine.\n", etag: SHA_A, base: "Original.\n", previous: null, conflict: null };
+  const draft = { mode: "edit", key: "handbook/plan.md", text: "Mine.\n", etag: SHA_A, base: "Original.\n", previous: null, conflict: null };
   const id = persistSession(storage, draft, { open: true });
-  assert.equal(id, "agent-brain/plan.md");
+  assert.equal(id, "handbook/plan.md");
   assert.equal(openSession(storage).text, "Mine.\n");
-  assert.equal(storedDraft(storage, "edit", "agent-brain/plan.md").etag, SHA_A);
+  assert.equal(storedDraft(storage, "edit", "handbook/plan.md").etag, SHA_A);
 
   const opened = beginEdit({ key: draft.key, serverText: "Theirs.\n", etag: SHA_B, stored: openSession(storage) });
   assert.equal(opened.text, "Mine.\n");
@@ -140,9 +140,9 @@ test("a draft stays stored until a save clears it, and a refresh can reopen it",
   assert.equal(opened.conflict.content, "Theirs.\n");
   assert.equal(opened.restored, true);
 
-  const moved = { ...draft, mode: "create", key: "agent-brain/other.md", text: "New.\n" };
+  const moved = { ...draft, mode: "create", key: "handbook/other.md", text: "New.\n" };
   persistSession(storage, moved, { open: true, previousId: draftId({ mode: "create", key: "" }) });
-  assert.equal(latestCreate(storage).key, "agent-brain/other.md");
+  assert.equal(latestCreate(storage).key, "handbook/other.md");
   clearSession(storage, moved, id);
   assert.equal(openSession(storage), null);
   assert.equal(storedDraft(storage, "edit", draft.key), null);
@@ -154,7 +154,7 @@ test("a stored draft that is not ours is ignored", () => {
   const storage = memoryStorage();
   storage.setItem("mdview.specDrafts", "{");
   assert.equal(openSession(storage), null);
-  storage.setItem("mdview.specDrafts", JSON.stringify({ "agent-brain/plan.md": { mode: "edit" } }));
-  storage.setItem("mdview.specEditor", "agent-brain/plan.md");
+  storage.setItem("mdview.specDrafts", JSON.stringify({ "handbook/plan.md": { mode: "edit" } }));
+  storage.setItem("mdview.specEditor", "handbook/plan.md");
   assert.equal(openSession(storage), null);
 });

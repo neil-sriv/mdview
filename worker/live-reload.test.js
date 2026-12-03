@@ -7,9 +7,9 @@ import worker from "./index.js";
 // open /api/events stream must notice a later save. The stream holds one
 // R2DocSource for the whole connection; a memo from when it opened used to
 // freeze the mtime, so the page never reloaded.
-const HOST = "https://specs.neilsriv.tech";
+const HOST = "https://mdview.example.com";
 const KEY = "demo/live.md";
-const OPEN = { ...env, AUTH_MODE: "open", HUMAN_EMAILS: "neil@neilsriv.tech" };
+const OPEN = { ...env, AUTH_MODE: "open", HUMAN_EMAILS: "human@example.com" };
 const PRESERVED = 1700000000000;
 
 beforeEach(async () => {

@@ -1,12 +1,20 @@
 # Moving comments and specs onto the Worker
 
-Run this from a checkout of mdview, with the Mac store still at `~/.mdview/peanut.sqlite3`. The vault in the examples is `~/cs/agent-brain`. Nothing here contains a token. Each command reads `MDVIEW_URL` and the Access service-token pair from the environment.
+Run this from a checkout of mdview, with the Mac store still at `~/.mdview/peanut.sqlite3`. The vault is the folder in `$VAULT`, and the Worker is the one in `$MDVIEW_URL`. Nothing here contains a token. Each command reads `MDVIEW_URL` and the Access service-token pair from the environment.
+
+`MDVIEW_VAULT_LAYOUT` says where the vault keeps a spec key `<project>/<file>.md`: a path with one `{project}` segment. The default, `{project}`, means the vault holds `<project>/<file>.md` as is. A vault that keeps specs at `projects/<project>/specs/<file>.md` sets it once for every command below, and the box's backup env file sets it too:
+
+```bash
+export VAULT=~/vault
+export MDVIEW_URL=https://mdview.example.com
+export MDVIEW_VAULT_LAYOUT='projects/{project}/specs'
+```
 
 `MDVIEW_ACCESS_CLIENT_ID` and `MDVIEW_ACCESS_CLIENT_SECRET` are the agent token, except where a step says to point them at the admin or backup token. `MDVIEW_ADMIN_ACCESS_CLIENT_ID` and `MDVIEW_ADMIN_ACCESS_CLIENT_SECRET` are the admin token. When those are unset, the admin calls use the access pair.
 
 ## Open mode (no Access yet)
 
-Until Neil's IdP is ready, the Worker runs with `AUTH_MODE=open` (set in `worker/wrangler.jsonc`) and nothing sits in front of it. A request with no `Authorization` header is the first `HUMAN_EMAILS` entry. Bearer keys, set with `wrangler secret put`, pick the other roles:
+Until an IdP is ready, the Worker can run with `AUTH_MODE=open` (set in `worker/wrangler.jsonc`) and nothing sits in front of it. A request with no `Authorization` header is the first `HUMAN_EMAILS` entry. Bearer keys, set with `wrangler secret put`, pick the other roles:
 
 | Worker secret | Client variable | Role |
 | --- | --- | --- |
@@ -30,12 +38,11 @@ Leave the plists in place. The copy is the rollback file if export itself fails.
 
 ## 2. Export, then import
 
-Export rewrites each Mac path under the vault to `<project>/<file>.md` and keeps every id.
+Export rewrites each Mac path under the vault (in `MDVIEW_VAULT_LAYOUT`) to `<project>/<file>.md` and keeps every id.
 
 ```bash
-export MDVIEW_URL=https://specs.neilsriv.tech
 export MDVIEW_HOME=~/.mdview
-mdview store export --rekey-vault ~/cs/agent-brain --out /tmp/mdview-export.json
+mdview store export --rekey-vault "$VAULT" --out /tmp/mdview-export.json
 ```
 
 Point the access pair at the admin service token (or set the `MDVIEW_ADMIN_*` pair) and load it. This is one transaction. Running it again with the same file does nothing. A different file is refused while the Worker store already holds comments; `--force` replaces those rows.
@@ -46,19 +53,19 @@ mdview store import /tmp/mdview-export.json
 
 ## 3. Seed the specs, observe, then check
 
-`SOURCE_REV` is the Origin commit the vault was read at. Seeding uploads every `projects/<project>/specs/**/*.md` file, including `index.md` and `archive/`, through `mdview specs new`, and uploads the revision texts the imported threads cite into `revs/`. A file that is not a spec key stops the command. The agent token creates the current files. The admin token writes the older revisions, so set both pairs for this command.
+`SOURCE_REV` is the Origin commit the vault was read at. Seeding uploads every spec file in the vault layout, including `index.md` and `archive/`, through `mdview specs new`, and uploads the revision texts the imported threads cite into `revs/`. A file that is not a spec key stops the command. The agent token creates the current files. The admin token writes the older revisions, so set both pairs for this command.
 
 ```bash
 export MDVIEW_AUTHOR=specs
-export SOURCE_REV=$(git -C ~/cs/agent-brain rev-parse HEAD)
-mdview specs seed --vault ~/cs/agent-brain --source-rev "$SOURCE_REV" --export /tmp/mdview-export.json
+export SOURCE_REV=$(git -C "$VAULT" rev-parse HEAD)
+mdview specs seed --vault "$VAULT" --source-rev "$SOURCE_REV" --export /tmp/mdview-export.json
 ```
 
 `sourceRev` is stored on each uploaded object. Then make every tracked spec's latest revision the bytes now in R2, and compare the two stores. Verify only reads. It checks thread counts, the inbox, and that every thread's block anchor resolves.
 
 ```bash
 mdview store observe
-mdview store verify --rekey-vault ~/cs/agent-brain
+mdview store verify --rekey-vault "$VAULT"
 ```
 
 `verify` prints `Dry run` and exits 0 when the counts match and every anchor resolves. It writes nothing.
@@ -68,8 +75,10 @@ mdview store verify --rekey-vault ~/cs/agent-brain
 On the box, the backup token goes in `/home/box/.secrets/mdview-backup-token.env`:
 
 ```bash
-MDVIEW_URL=https://specs.neilsriv.tech
-MDVIEW_VAULT=/home/box/vaults/agent-brain
+MDVIEW_URL=https://mdview.example.com
+MDVIEW_VAULT=/home/box/vaults/specs
+# where the vault keeps <project>/<file>.md (default {project})
+MDVIEW_VAULT_LAYOUT=projects/{project}/specs
 MDVIEW_ACCESS_CLIENT_ID=
 MDVIEW_ACCESS_CLIENT_SECRET=
 # open mode: the backup key instead of the token pair
@@ -121,7 +130,7 @@ Keep `/tmp/mdview-export.json`. To put comments back on the Mac, point `MDVIEW_H
 
 ```bash
 export MDVIEW_HOME=/tmp/mdview-rollback
-mdview store restore /tmp/mdview-export.json --vault ~/cs/agent-brain
+mdview store restore /tmp/mdview-export.json --vault "$VAULT"
 ```
 
 That refuses a store that already has comments. Open the viewer on the vault afterwards. The Worker is left as it is; this only rebuilds the local file.

@@ -4,13 +4,13 @@ import worker from "./index.js";
 
 // AUTH_MODE=open: no Access in front. Unkeyed requests are Neil, bearer keys
 // pick agent, backup and admin, and /internal/ always needs the admin key.
-const HOST = "https://specs.neilsriv.tech";
+const HOST = "https://mdview.example.com";
 const KEY = "demo/note.md";
 const DOC = "Keep this paragraph.\n";
 const OPEN = {
   ...env,
   AUTH_MODE: "open",
-  HUMAN_EMAILS: "neil.srivastava1@gmail.com,neil@neilsriv.tech",
+  HUMAN_EMAILS: "first@example.com,human@example.com",
   AGENT_KEY: "agent-key",
   BACKUP_KEY: "backup-key",
   ADMIN_KEY: "admin-key",
@@ -37,7 +37,7 @@ describe("open mode", () => {
     expect(page.status).toBe(200);
     expect(head.status).not.toBe(302);
     expect(info.status).toBe(200);
-    expect(info.text).toContain("neil.srivastava1@gmail.com");
+    expect(info.text).toContain("first@example.com");
     expect(list.status).toBe(200);
   });
 

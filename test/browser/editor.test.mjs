@@ -15,8 +15,8 @@ Change me.
 
 const chrome = sharedChrome();
 
-async function setup(t, { width = 1800, height = 1100, files = { "agent-brain/plan.md": SPEC, "readme.md": "# Readme\n\nJust a note.\n" } } = {}) {
-  const viewer = await startViewer({ files, initial: "agent-brain/plan.md", port: 47800 });
+async function setup(t, { width = 1800, height = 1100, files = { "handbook/plan.md": SPEC, "readme.md": "# Readme\n\nJust a note.\n" } } = {}) {
+  const viewer = await startViewer({ files, initial: "handbook/plan.md", port: 47800 });
   t.after(() => viewer.close());
   const page = await (await chrome()).open(viewer.url, { width, height });
   t.after(() => page.close());
@@ -111,7 +111,7 @@ test("Edit saves a spec from a phone and keeps the draft until that succeeds", {
   await page.waitFor(() => document.querySelector("#spec-editor").hidden && document.querySelector("#doc").textContent.includes("Phone edit."), {
     what: "the saved spec to render",
   });
-  assert.equal(await fs.readFile(viewer.file("agent-brain/plan.md"), "utf8"), draft);
+  assert.equal(await fs.readFile(viewer.file("handbook/plan.md"), "utf8"), draft);
   assert.equal(await page.eval(() => localStorage.getItem("mdview.specEditor")), null);
   const [put] = await saves(page);
   assert.equal(put.method, "PUT");
@@ -127,7 +127,7 @@ test("a 412 shows the draft and the current text, and overwrite uses the text ju
   const mine = "# Plan\n\nMine one.\n";
   await fill(page, "#spec-text", mine);
   const serverOne = "# Plan\n\nServer one.\n";
-  await viewer.write("agent-brain/plan.md", serverOne);
+  await viewer.write("handbook/plan.md", serverOne);
   await click(page, "#spec-save");
   await page.waitFor(() => document.querySelector("#spec-conflict-note")?.textContent.includes("Your draft is still here"), {
     what: "the conflict note",
@@ -160,20 +160,20 @@ test("a 412 shows the draft and the current text, and overwrite uses the text ju
   assert.equal(await page.eval(() => document.querySelector("#spec-text").value), mine);
 
   const serverTwo = "# Plan\n\nServer two.\n";
-  await viewer.write("agent-brain/plan.md", serverTwo);
+  await viewer.write("handbook/plan.md", serverTwo);
   await click(page, "#spec-save");
   await page.waitFor(() => document.querySelector("#spec-current").textContent.includes("Server two."), { what: "the newer current text" });
   assert.equal(await page.eval(() => document.querySelector("#spec-text").value), mine);
   const written = await saves(page);
   assert.equal(written[0].headers["if-match"], `"${sha256(SPEC)}"`);
   assert.equal(written[1].headers["if-match"], `"${sha256(serverOne)}"`);
-  assert.equal(await fs.readFile(viewer.file("agent-brain/plan.md"), "utf8"), serverTwo);
+  assert.equal(await fs.readFile(viewer.file("handbook/plan.md"), "utf8"), serverTwo);
 
   await click(page, "#spec-save");
   await page.waitFor(() => document.querySelector("#spec-editor").hidden && document.querySelector("#doc").textContent.includes("Mine one."), {
     what: "the overwrite to land",
   });
-  assert.equal(await fs.readFile(viewer.file("agent-brain/plan.md"), "utf8"), mine);
+  assert.equal(await fs.readFile(viewer.file("handbook/plan.md"), "utf8"), mine);
   const after = await saves(page);
   assert.equal(after[2].headers["if-match"], `"${sha256(serverTwo)}"`);
   assert.equal(await page.eval(() => localStorage.getItem("mdview.specDrafts")), "{}");
@@ -186,7 +186,7 @@ test("reload the latest keeps the replaced draft until a later save", { skip: ch
   const mine = "# Plan\n\nMine two.\n";
   await fill(page, "#spec-text", mine);
   const latest = "# Plan\n\nServer three.\n";
-  await viewer.write("agent-brain/plan.md", latest);
+  await viewer.write("handbook/plan.md", latest);
   await click(page, "#spec-save");
   await page.waitFor(() => !document.querySelector("#spec-reload").hidden, { what: "Reload the latest" });
   await click(page, "#spec-reload");
@@ -197,7 +197,7 @@ test("reload the latest keeps the replaced draft until a later save", { skip: ch
   assert.match(await page.eval(() => localStorage.getItem("mdview.specDrafts")), /Mine two/);
   await click(page, "#spec-save");
   await page.waitFor(() => document.querySelector("#spec-editor").hidden, { what: "the reloaded text to save" });
-  assert.equal(await fs.readFile(viewer.file("agent-brain/plan.md"), "utf8"), latest);
+  assert.equal(await fs.readFile(viewer.file("handbook/plan.md"), "utf8"), latest);
   assert.equal(await page.eval(() => localStorage.getItem("mdview.specDrafts")), "{}");
 });
 
@@ -208,7 +208,7 @@ test("New spec reuses the editor, and an existing key is a conflict", { skip: ch
   await page.waitFor(() => !document.querySelector("#spec-editor").hidden && getComputedStyle(document.querySelector(".spec-key-field")).display !== "none", {
     what: "the new-spec editor",
   });
-  const key = "agent-brain/fresh.md";
+  const key = "handbook/fresh.md";
   const created = "# Fresh\n\nHello from the phone.\n";
   await fill(page, "#spec-key", key);
   await fill(page, "#spec-text", created);
