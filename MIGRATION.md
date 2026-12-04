@@ -12,9 +12,21 @@ export MDVIEW_VAULT_LAYOUT='projects/{project}/specs'
 
 `MDVIEW_ACCESS_CLIENT_ID` and `MDVIEW_ACCESS_CLIENT_SECRET` are the agent token, except where a step says to point them at the admin or backup token. `MDVIEW_ADMIN_ACCESS_CLIENT_ID` and `MDVIEW_ADMIN_ACCESS_CLIENT_SECRET` are the admin token. When those are unset, the admin calls use the access pair.
 
+## Deploy
+
+Workers Builds deploys this Worker by running `wrangler deploy` in `worker/` on every merge to `main`. That command passes no `--var` flags, and the deploy command in Builds cannot be changed from this repo.
+
+`worker/wrangler.jsonc` sets `keep_vars` and defines no `vars`. That is what makes a plain deploy leave the live Worker's non-secret variables alone. Wrangler uploads every `vars` entry as a plain-text binding, and a binding in the upload replaces the live value of that name. `keep_vars` does not block that replacement. It tells the upload to keep plain-text and JSON bindings from the previous version when this upload does not name them (`keep_bindings` includes `plain_text` and `json`). Secrets are kept on deploy either way. A placeholder or an empty string under `vars` is still a value, and the next merge would write it over the Worker.
+
+Set `PUBLIC_HOST`, `AUTH_MODE`, `TEAM_DOMAIN`, `POLICY_AUD`, `HUMAN_EMAILS`, and `VAULT_LAYOUT` on the Worker (Settings > Variables and Secrets). The same applies to any other non-secret variable set there. Leave them out of `wrangler.jsonc`. The file stays free of hostnames, addresses, and stand-in values, so another checkout does not inherit this deployment. A later merge deploys code only. A manual `wrangler deploy --var NAME:value` writes that one name; with `keep_vars`, the names you omit stay as they are. Unset `AUTH_MODE` means `access`.
+
+Workers Builds build variables (Settings > Build > Build variables and secrets) exist only in the CI process. They are not copied onto the Worker, and `keep_vars` does not read them. Do not leave `HUMAN_EMAILS`, `PUBLIC_HOST`, or `TEAM_DOMAIN` there on the assumption that a build variable, or a `vars` entry that used to be in this repo, survives the next deploy. The value that survives is the one set on the Worker, and only while `wrangler.jsonc` does not define that name.
+
+In open mode, an empty `HUMAN_EMAILS` is a 500 whose body is `HUMAN_EMAILS is empty. Open mode has no human to serve. Set HUMAN_EMAILS on the Worker.` The same line is logged. It is not a 403.
+
 ## Open mode (no Access yet)
 
-Until an IdP is ready, the Worker can run with `AUTH_MODE=open` (set in `worker/wrangler.jsonc`) and nothing sits in front of it. A request with no `Authorization` header is the first `HUMAN_EMAILS` entry. Bearer keys, set with `wrangler secret put`, pick the other roles:
+Until an IdP is ready, the Worker can run with `AUTH_MODE=open`, set on the Worker as above, and nothing sits in front of it. A request with no `Authorization` header is the first `HUMAN_EMAILS` entry. If that list is empty, the Worker answers 500 as described under Deploy. Bearer keys, set with `wrangler secret put`, pick the other roles:
 
 | Worker secret | Client variable | Role |
 | --- | --- | --- |
@@ -22,7 +34,7 @@ Until an IdP is ready, the Worker can run with `AUTH_MODE=open` (set in `worker/
 | `BACKUP_KEY` | `MDVIEW_BACKUP_KEY` | backup, spec reads only |
 | `ADMIN_KEY` | `MDVIEW_ADMIN_KEY` | admin, `/internal/*` only |
 
-`/internal/*` without the admin key is 401 or 403. A wrong key is 401. In open mode, set the key variables wherever this runbook says to set a service-token pair: the agent key for `specs` and `comments`, the admin key for `store import`, `store observe`, `store verify` and seed's revision upload, and the backup key for the backup loop. The keys live in `~/.mdview/mdview-*.env` on the Mac and `/home/box/.secrets/mdview-*.env` on the box, mode 600. Set `AUTH_MODE` to `access` to go back to the Access check.
+`/internal/*` without the admin key is 401 or 403. A wrong key is 401. In open mode, set the key variables wherever this runbook says to set a service-token pair: the agent key for `specs` and `comments`, the admin key for `store import`, `store observe`, `store verify` and seed's revision upload, and the backup key for the backup loop. The keys live in `~/.mdview/mdview-*.env` on the Mac and `/home/box/.secrets/mdview-*.env` on the box, mode 600. Set `AUTH_MODE` to `access` on the Worker to go back to the Access check.
 
 The import body can be up to 64 MiB. An export larger than that has to be split by hand; the store this was written for fits.
 

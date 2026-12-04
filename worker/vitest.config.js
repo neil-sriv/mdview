@@ -12,6 +12,7 @@ export default defineConfig({
           PUBLIC_HOST: "mdview.example.com",
           TEAM_DOMAIN: "https://test-team.cloudflareaccess.com",
           HUMAN_EMAILS: "human@example.com",
+          POLICY_AUD: "test-policy-aud",
           VAULT_LAYOUT: "projects/{project}/specs",
           AGENT_TOKEN_IDS: "agent-token",
           BACKUP_TOKEN_ID: "backup-token",

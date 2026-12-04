@@ -69,6 +69,20 @@ describe("open mode", () => {
     expect(human.status).toBe(403);
   });
 
+  it("says the Worker is misconfigured when open mode has no human email", async () => {
+    for (const emails of ["", "  ,  ", undefined]) {
+      const page = await call("GET", "/", { headers: { accept: "text/html" }, env: { ...OPEN, HUMAN_EMAILS: emails } });
+      const api = await call("GET", "/api/info", { env: { ...OPEN, HUMAN_EMAILS: emails } });
+      expect(page.status).toBe(500);
+      expect(page.text).toContain("HUMAN_EMAILS is empty");
+      expect(page.text).not.toContain("This identity can't do that.");
+      expect(api.status).toBe(500);
+      expect(JSON.parse(api.text).error).toContain("HUMAN_EMAILS is empty");
+    }
+    const agent = await call("GET", `/api/agent/threads?scope=${KEY}`, { key: "agent-key", agent: "specs", env: { ...OPEN, HUMAN_EMAILS: "" } });
+    expect(agent.status).toBe(200);
+  });
+
   it("leaves access mode as the default", async () => {
     const unset = { ...OPEN };
     delete unset.AUTH_MODE;
