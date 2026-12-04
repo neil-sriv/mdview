@@ -13,9 +13,12 @@
  *
  * AUTH_MODE=open (no Access in front, until Neil's IdP is ready): a request
  * with no Authorization header is the first HUMAN_EMAILS entry, except on
- * `/internal/`, which is 401. `Authorization: Bearer <key>` picks the role:
- * ADMIN_KEY is admin, BACKUP_KEY is backup, AGENT_KEY is an agent named by
- * X-Mdview-Agent (or X-Mdview-Author). Any other bearer is 401.
+ * `/internal/`, which is 401. An empty HUMAN_EMAILS is a misconfiguration:
+ * the response is 500, and the same line is logged, not an identity 403.
+ * `Authorization: Bearer <key>` picks the role: ADMIN_KEY is admin,
+ * BACKUP_KEY is backup, AGENT_KEY is an agent named by X-Mdview-Agent (or
+ * X-Mdview-Author). Any other bearer is 401. A bearer key still works when
+ * HUMAN_EMAILS is empty.
  */
 
 const CERT_TTL_MS = 10 * 60 * 1000;
@@ -55,7 +58,7 @@ async function identifyOpen(request, env) {
   if (!auth) {
     if (pathname.startsWith("/internal/")) return { response: reject(request, 401, "That API needs a key.") };
     const author = split(env.HUMAN_EMAILS)[0];
-    if (!author) return { response: reject(request, 403, "This identity can't do that.") };
+    if (!author) return { response: missingHuman(request) };
     return { identity: { kind: "human", author, session: null } };
   }
   const match = /^Bearer\s+(\S+)\s*$/i.exec(auth);
@@ -129,6 +132,12 @@ function redirectToAccess(request, env) {
   if (env.POLICY_AUD) login.searchParams.set("kid", env.POLICY_AUD);
   login.searchParams.set("redirect_url", `${url.origin}${url.pathname}${url.search}`);
   return new Response(null, { status: 302, headers: { Location: login.toString(), "Cache-Control": "no-store" } });
+}
+
+function missingHuman(request) {
+  const message = "HUMAN_EMAILS is empty. Open mode has no human to serve. Set HUMAN_EMAILS on the Worker.";
+  console.error(message);
+  return reject(request, 500, message);
 }
 
 function reject(request, status, message) {

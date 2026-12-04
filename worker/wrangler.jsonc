@@ -3,14 +3,26 @@
   // Before a deploy, run `node worker/prepare-assets.mjs` so public/style.css
   // and public/vendor-hljs/ exist. Those files are generated and gitignored.
   //
-  // The vars below are neutral placeholders. A deployment passes its own at
-  // deploy time, so they stay out of the repo, for example:
-  //   wrangler deploy -c worker/wrangler.jsonc \
-  //     --var PUBLIC_HOST:mdview.example.com \
-  //     --var HUMAN_EMAILS:you@example.com \
-  //     --var TEAM_DOMAIN:https://your-team.cloudflareaccess.com \
-  //     --var VAULT_LAYOUT:projects/{project}/specs
-  // Every deploy replaces the Worker's vars, so pass all of them each time.
+  // Workers Builds runs `wrangler deploy` from this directory on every merge
+  // to main, with no --var flags. That command cannot be changed from here.
+  // keep_vars makes that deploy keep non-secret variables already set on the
+  // Worker. It does not protect a name this file defines: every vars entry is
+  // uploaded as a plain-text binding and replaces the live value, including
+  // a placeholder or an empty string. So this file defines no vars.
+  //
+  // Set these on the Worker (Settings > Variables and Secrets), not here:
+  //   PUBLIC_HOST     host the viewer is served on
+  //   AUTH_MODE       "open" or "access"; unset in the Worker means "access"
+  //   TEAM_DOMAIN     Access team issuer, used when AUTH_MODE is "access"
+  //   POLICY_AUD      Access policy audience
+  //   HUMAN_EMAILS    comma-separated humans; required when AUTH_MODE is "open"
+  //   VAULT_LAYOUT    where a vault keeps a spec key; one {project} segment
+  // A manual `wrangler deploy --var NAME:value` writes that one name. The
+  // names it omits stay, because keep_vars is set and they are not in vars.
+  //
+  // Workers Builds build variables are the CI process environment only. They
+  // are not runtime bindings, and a later deploy does not read them back.
+  // Do not put the names above there and expect them to stick.
   //
   // Secrets, set with `wrangler secret put` (names only, never values):
   //   ROUTE_SPEC_COMMENTS_WEBHOOK_URL
@@ -22,6 +34,7 @@
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "mdview",
   "main": "index.js",
+  "keep_vars": true,
   "compatibility_date": "2026-11-25",
   "compatibility_flags": ["nodejs_compat"],
   "observability": {
@@ -45,20 +58,5 @@
     "bindings": [{ "name": "STORE", "class_name": "PeanutStore" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PeanutStore"] }],
-  "triggers": { "crons": ["* * * * *", "17 3 * * *"] },
-  "vars": {
-    // The host the viewer is served on, for links and the same-origin check.
-    "PUBLIC_HOST": "mdview.example.com",
-    // "open": no Access, every unkeyed request is HUMAN_EMAILS[0], and keys
-    // pick agent, backup and admin. "access" (the default when unset) checks
-    // the Access JWT. Tests run with "access".
-    "AUTH_MODE": "open",
-    "TEAM_DOMAIN": "https://your-team.cloudflareaccess.com",
-    "POLICY_AUD": "replace-with-access-policy-aud",
-    // Comma-separated. The humans; empty means none, so an unkeyed request is refused.
-    "HUMAN_EMAILS": "",
-    // Where a vault keeps a spec key, for the comment webhook's vaultPath:
-    // one {project} segment. "{project}" means the key itself.
-    "VAULT_LAYOUT": "{project}"
-  }
+  "triggers": { "crons": ["* * * * *", "17 3 * * *"] }
 }
