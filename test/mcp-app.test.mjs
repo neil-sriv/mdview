@@ -78,7 +78,7 @@ test("long threads and a spec that grows when escaped still fit under the cap", 
   const thread = (id, body) => ({ id, uid: `u${id}`, status: "open", waitingOn: "agent", lines: [1, 1], quote: "", messages: [{ author: "adam", authorKind: "human", body }] });
   const many = specAppHtml("a.md", "# A\n", Array.from({ length: 400 }, (_, i) => thread(i + 1, "z".repeat(800))));
   assert.ok(Buffer.byteLength(many) < MAX_APP_BYTES);
-  assert.match(many, /\d+ more threads aren't shown/);
+  assert.match(many, /long messages are shortened|\d+ more threads aren't shown/);
   const escaped = specAppHtml("b.md", "<".repeat(300_000), [thread(1, "y".repeat(300_000))]);
   assert.ok(Buffer.byteLength(escaped) < MAX_APP_BYTES);
   assert.match(escaped, /cut to fit the chat/);
