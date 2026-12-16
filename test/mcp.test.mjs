@@ -193,6 +193,16 @@ test("refuses a huge message, a reply on a resolved thread, a wait on a missing 
   }
 });
 
+test("--store-root must be absolute", () => {
+  const res = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", BIN, "mcp", "--root", root, "--store-root", "specs"], {
+    env: baseEnv(),
+    encoding: "utf8",
+    input: "",
+  });
+  assert.equal(res.status, 2);
+  assert.match(res.stderr, /--store-root must be an absolute path/);
+});
+
 test("--local-only refuses to start with MDVIEW_URL set", () => {
   const env = { ...baseEnv(), MDVIEW_URL: "https://example.test" };
   const res = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", BIN, "mcp", "--local-only", "--root", root], {
@@ -235,5 +245,87 @@ test("a client root that isn't a folder here falls back to the current folder", 
     assert.deepEqual(resources.filter((r) => r.uri.startsWith("spec://")).map((r) => r.uri), ["spec://alpha/alpha.md"]);
   } finally {
     await c.close();
+  }
+});
+
+test("--store-root lines up a store synced from a machine that keeps the specs elsewhere", async () => {
+  const macRoot = "/Users/someone/vault/specs";
+  const macHome = path.join(dir, "mac-home");
+  const store = await openStore(macHome);
+  const macFile = path.join(macRoot, "alpha", "alpha.md");
+  store.observe(macFile, SPEC);
+  store.createThread({ file: macFile, content: SPEC, quote: "second paragraph", body: "From the Mac", author: HUMAN });
+  store.close();
+  const env = { ...baseEnv(), MDVIEW_HOME: macHome };
+
+  const unmapped = await connect(["--root", root], env);
+  try {
+    assert.deepEqual((await unmapped.callTool({ name: "list_threads", arguments: {} })).structuredContent, { docs: [] });
+  } finally {
+    await unmapped.close();
+  }
+
+  const mapped = await connect(["--root", root, "--store-root", macRoot], env);
+  try {
+    const { resources } = await mapped.listResources();
+    const thread = resources.find((r) => r.uri.startsWith("thread://"));
+    assert.equal(thread.name, "alpha/alpha.md #1");
+    const waiting = JSON.parse((await mapped.readResource({ uri: "threads://waiting" })).contents[0].text);
+    assert.equal(waiting.docs[0].path, "alpha/alpha.md");
+    assert.match(waiting.docs[0].threads[0].source, /second paragraph/);
+    const uid = thread.uri.slice("thread://".length);
+    const replied = await mapped.callTool({ name: "reply", arguments: { thread: uid, message: "From the VM" } });
+    assert.equal(replied.structuredContent.thread.waitingOn, "human");
+    await mapped.callTool({ name: "add_thread", arguments: { path: "alpha/alpha.md", quote: "first paragraph", message: "A new one" } });
+    const woke = (await mapped.callTool({ name: "wait_for_threads", arguments: { paths: ["alpha"], timeout_seconds: 1 } })).structuredContent;
+    assert.equal(woke.timedOut, true);
+  } finally {
+    await mapped.close();
+  }
+
+  const after = await openStore(macHome);
+  try {
+    assert.deepEqual(after.docsUnder(macRoot), [macFile]);
+    assert.equal(after.threadsAt(macFile).threads.length, 2);
+  } finally {
+    after.close();
+  }
+});
+
+test("with --store-root, the store reads only this root's copies: not the store-root folder, nor a symlink out of the root", async () => {
+  const oldRoot = path.join(dir, "old");
+  const oldHome = path.join(dir, "old-home");
+  await fs.mkdir(path.join(oldRoot, "alpha"), { recursive: true });
+  await fs.writeFile(path.join(oldRoot, "alpha", "alpha.md"), SPEC.replace("second", "OLD second"));
+  await fs.writeFile(path.join(dir, "secret.md"), "# Secret\n\nThe first paragraph. SECRET\n");
+  await fs.writeFile(path.join(oldRoot, "swap.md"), "# Swap\n\nThe first paragraph.\n");
+  await fs.symlink(path.join(dir, "secret.md"), path.join(root, "swap.md"));
+  const store = await openStore(oldHome);
+  for (const name of ["alpha/alpha.md", "swap.md"]) {
+    const file = path.join(oldRoot, name);
+    const content = await fs.readFile(file, "utf8");
+    store.observe(file, content);
+    store.createThread({ file, content, quote: "first paragraph", body: "Why?", author: HUMAN });
+  }
+  store.close();
+
+  const mapped = await connect(["--root", root, "--store-root", oldRoot], { ...baseEnv(), MDVIEW_HOME: oldHome });
+  try {
+    const listed = (await mapped.callTool({ name: "list_threads", arguments: { full: true } })).structuredContent;
+    assert.doesNotMatch(JSON.stringify(listed), /SECRET/);
+    const uid = listed.docs.find((d) => d.path === "alpha/alpha.md").threads[0].uid;
+    await mapped.callTool({ name: "reply", arguments: { thread: uid, message: "From the root" } });
+    await mapped.callTool({ name: "suggest_resolve", arguments: { thread: uid, message: "Done" } });
+  } finally {
+    await fs.rm(path.join(root, "swap.md"));
+    await mapped.close();
+  }
+  const after = await openStore(oldHome);
+  try {
+    const versions = after.versions(path.join(oldRoot, "alpha", "alpha.md"));
+    assert.equal(versions.length, 2);
+    assert.equal(after.versionAt(path.join(oldRoot, "alpha", "alpha.md"), versions[0].seq).content, SPEC);
+  } finally {
+    after.close();
   }
 });
