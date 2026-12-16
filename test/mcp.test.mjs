@@ -10,6 +10,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { ListRootsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { openStore as openPeanut, Registry, STORE_FILE } from "peanut";
 import { mdviewApp } from "../lib/peanut-app.mjs";
+import { MAX_WAIT_SECONDS } from "../lib/mcp.mjs";
 import { openStore } from "../lib/store.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/mdview.mjs", import.meta.url));
@@ -164,8 +165,32 @@ test("wait_for_threads times out at its limit, and returns on a new human messag
   assert.equal(woke.docs[0].threads[0].messages[0].body, "Rename this?");
   assert.ok(Date.now() - started < 5000);
 
-  const tooLong = await call("wait_for_threads", { timeout_seconds: 51 });
+  const tooLong = await call("wait_for_threads", { timeout_seconds: MAX_WAIT_SECONDS + 1 });
   assert.equal(tooLong.isError, true);
+});
+
+test("refuses a huge message, a reply on a resolved thread, a wait on a missing path, and lists no symlink out of the root", async () => {
+  const huge = await call("add_thread", { path: "alpha/alpha.md", line: 1, message: "x".repeat(200_000) });
+  assert.equal(huge.isError, true);
+
+  const store = await openStore(home);
+  const file = path.join(root, "alpha", "alpha.md");
+  const id = store.createThread({ file, content: SPEC, quote: "Alpha", body: "Done?", author: HUMAN });
+  store.setStatus(id, "resolved", HUMAN);
+  store.close();
+  const resolved = await call("reply", { thread: String(id), message: "One more thing" });
+  assert.match(resolved.content[0].text, /is resolved, and only a human reopens it/);
+
+  const typo = await call("wait_for_threads", { paths: ["alpah"], timeout_seconds: 1 });
+  assert.match(typo.content[0].text, /No such file or folder: alpah/);
+
+  await fs.symlink(path.join(dir, "outside.md"), path.join(root, "link.md"));
+  try {
+    const { resources } = await client.listResources();
+    assert.deepEqual(resources.filter((r) => r.uri.startsWith("spec://")).map((r) => r.uri), ["spec://alpha/alpha.md"]);
+  } finally {
+    await fs.rm(path.join(root, "link.md"));
+  }
 });
 
 test("--local-only refuses to start with MDVIEW_URL set", () => {
@@ -194,6 +219,20 @@ test("without --root, the root is the client's first workspace root", async () =
   try {
     const { resources } = await c.listResources();
     assert.deepEqual(resources.filter((r) => r.uri.startsWith("spec://")).map((r) => r.uri), ["spec://alpha.md"]);
+  } finally {
+    await c.close();
+  }
+});
+
+test("a client root that isn't a folder here falls back to the current folder", async () => {
+  const transport = new StdioClientTransport({ command: process.execPath, args: ["--disable-warning=ExperimentalWarning", BIN, "mcp"], env: baseEnv(), cwd: root });
+  const c = new Client({ name: "mdview-test", version: "0" }, { capabilities: { roots: {} } });
+  c.setRequestHandler(ListRootsRequestSchema, async () => ({ roots: [{ uri: "file:///nonexistent/specs", name: "gone" }] }));
+  await c.connect(transport);
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const { resources } = await c.listResources();
+    assert.deepEqual(resources.filter((r) => r.uri.startsWith("spec://")).map((r) => r.uri), ["spec://alpha/alpha.md"]);
   } finally {
     await c.close();
   }

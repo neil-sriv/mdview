@@ -105,7 +105,7 @@ The version chip in the header (`v7`) lists every stored version. Renaming or mo
 { "mcpServers": { "mdview": { "command": "mdview", "args": ["mcp", "--root", "/path/to/specs"], "env": { "MDVIEW_AUTHOR": "spec-agent" } } } }
 ```
 
-It serves each Markdown file under `--root` as `spec://<path>`, each unresolved thread as `thread://<uid>`, and the threads waiting on the agent as `threads://waiting`. Its tools are `list_threads`, `reply`, `suggest_resolve`, `add_thread` and `wait_for_threads` (at most 50 seconds). There is no tool to resolve, reopen or delete, and nothing outside the root is listed or read. Without `--root`, it uses the client's first workspace root. `--local-only` refuses to start when `MDVIEW_URL` or a key variable is set.
+It serves each Markdown file under `--root` as `spec://<path>`, each unresolved thread as `thread://<uid>`, and the threads waiting on the agent as `threads://waiting`. Its tools are `list_threads`, `reply`, `suggest_resolve`, `add_thread` and `wait_for_threads` (at most 50 seconds). There is no tool to resolve, reopen or delete, a reply on a resolved thread is refused, and nothing outside the root is listed or read, including through a symlink. A message over 100 KB is refused, since MCP clients drop a stdio message over 10 MB. Without `--root`, it uses the client's first workspace root. It always serves the local store: it warns when `MDVIEW_URL` is set, and `--local-only` refuses to start when `MDVIEW_URL` or a key variable is set.
 
 ## Safety
 
