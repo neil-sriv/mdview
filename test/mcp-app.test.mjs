@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { APP_MIME, MAX_APP_BYTES } from "../lib/mcp-app.mjs";
+import { APP_MIME, MAX_APP_BYTES, specAppHtml } from "../lib/mcp-app.mjs";
 import { openStore } from "../lib/store.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/mdview.mjs", import.meta.url));
@@ -60,4 +60,14 @@ test("show_spec cuts a long spec to fit, and refuses a path outside the root", a
   assert.match(long.content[1].resource.text, /cut to fit the chat/);
   const refused = await client.callTool({ name: "show_spec", arguments: { path: "../specs/../outside.md" } });
   assert.equal(refused.isError, true);
+});
+
+test("long threads and a spec that grows when escaped still fit under the cap", () => {
+  const thread = (id, body) => ({ id, uid: `u${id}`, status: "open", waitingOn: "agent", lines: [1, 1], quote: "", messages: [{ author: "adam", authorKind: "human", body }] });
+  const many = specAppHtml("a.md", "# A\n", Array.from({ length: 400 }, (_, i) => thread(i + 1, "z".repeat(800))));
+  assert.ok(Buffer.byteLength(many) < MAX_APP_BYTES);
+  assert.match(many, /\d+ more threads aren't shown/);
+  const escaped = specAppHtml("b.md", "<".repeat(300_000), [thread(1, "y".repeat(300_000))]);
+  assert.ok(Buffer.byteLength(escaped) < MAX_APP_BYTES);
+  assert.match(escaped, /cut to fit the chat/);
 });
