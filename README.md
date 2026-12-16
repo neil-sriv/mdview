@@ -97,6 +97,16 @@ mdview writes a file when you save a spec from the page. Other files stay as the
 
 The version chip in the header (`v7`) lists every stored version. Renaming or moving a doc loses its comments.
 
+## As an MCP server
+
+`mdview mcp` serves the same loop to an MCP client, such as Cursor, over stdio. The client starts it as a child process, so nothing listens on a port:
+
+```json
+{ "mcpServers": { "mdview": { "command": "mdview", "args": ["mcp", "--root", "/path/to/specs"], "env": { "MDVIEW_AUTHOR": "spec-agent" } } } }
+```
+
+It serves each Markdown file under `--root` as `spec://<path>`, each unresolved thread as `thread://<uid>`, and the threads waiting on the agent as `threads://waiting`. Its tools are `list_threads`, `reply`, `suggest_resolve`, `add_thread` and `wait_for_threads` (at most 50 seconds). There is no tool to resolve, reopen or delete, and nothing outside the root is listed or read. Without `--root`, it uses the client's first workspace root. `--local-only` refuses to start when `MDVIEW_URL` or a key variable is set.
+
 ## Safety
 
 mdview listens on 127.0.0.1 only, refuses requests that name any other host (which blocks DNS rebinding), and serves only files under the root. Comment writes must come from mdview's own page: they need its Origin and a JSON body, which other websites cannot send. Docs render with their raw HTML, but the page's Content-Security-Policy runs only mdview's own scripts, so a doc cannot act as you, and files opened from the root are sandboxed. Raw HTML can still load images from anywhere, so point mdview at files you trust.

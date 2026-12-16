@@ -11,9 +11,11 @@ const USAGE = `Usage: mdview [file-or-folder] [options]
        mdview comments <verb> [options]
        mdview specs <command> [options]
        mdview store <command> [options]
+       mdview mcp [options]
 
 Opens a Markdown file or folder in a local reader. "mdview comments --help"
-lists the verbs agents use to read and answer comments. "mdview specs --help"
+lists the verbs agents use to read and answer comments. "mdview mcp --help"
+serves the same loop to an MCP client over stdio. "mdview specs --help"
 lists and edits specs on the Worker. "mdview store --help" exports the Mac
 comment store and loads it into the Worker.
 
@@ -95,6 +97,9 @@ if (argv[0] === "comments") {
 } else if (argv[0] === "specs") {
   const { runSpecs } = await import("../lib/specs-cli.mjs");
   process.exitCode = await runSpecs(argv.slice(1));
+} else if (argv[0] === "mcp") {
+  const { runMcp } = await import("../lib/mcp.mjs");
+  process.exitCode = await runMcp(argv.slice(1));
 } else if (argv[0] === "store") {
   const { runStore } = await import("../lib/store-cli.mjs");
   process.exitCode = await runStore(argv.slice(1));

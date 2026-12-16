@@ -18,6 +18,7 @@
     "test:worker": "node worker/prepare-assets.mjs && vitest run --config worker/vitest.config.js"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "github-slugger": "^2.0.0",
     "highlight.js": "^11.12.0",
     "markdown-it": "^15.0.2",
@@ -25,7 +26,8 @@
     "markdown-it-footnote": "^4.0.0",
     "markdown-it-task-lists": "^2.1.1",
     "mermaid": "^11.17.2",
-    "peanut": "github:neil-sriv/peanut#888d5af05675c8c41d055c53eef896c38f404669"
+    "peanut": "github:neil-sriv/peanut#888d5af05675c8c41d055c53eef896c38f404669",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.9.2",
