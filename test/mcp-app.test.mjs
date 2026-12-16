@@ -25,6 +25,16 @@ before(async () => {
   const store = await openStore(path.join(dir, "home"));
   store.observe(file, content);
   store.createThread({ file, content, quote: "first paragraph", body: "Why <first>?", author: { name: "adam", kind: "human" } });
+  // beta: a ticked Approved line with a thread on it, and a thread whose block changed since.
+  const beta = path.join(root, "beta.md");
+  const before = "# Beta\n\n- [x] Approved by Neil\n\nOld text.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
+  await fs.writeFile(beta, before);
+  store.observe(beta, before);
+  store.createThread({ file: beta, content: before, quote: "Approved by Neil", body: "approved", author: { name: "adam", kind: "human" } });
+  store.createThread({ file: beta, content: before, quote: "Old text.", body: "Reword this", author: { name: "adam", kind: "human" } });
+  const after = before.replace("Old text.", "New text.");
+  await fs.writeFile(beta, after);
+  store.observe(beta, after);
   store.close();
 
   const env = { ...process.env, MDVIEW_HOME: path.join(dir, "home"), MDVIEW_AUTHOR: "spec-agent" };
@@ -49,7 +59,7 @@ test("show_spec returns an inline mcp-app resource under the size cap, and a tex
   assert.equal(app.resource.mimeType, APP_MIME);
   assert.equal(app.resource.uri, "ui://mdview/spec/alpha.md");
   assert.ok(Buffer.byteLength(app.resource.text) < MAX_APP_BYTES);
-  assert.match(app.resource.text, /<h1>Alpha &lt;spec&gt;<\/h1>/);
+  assert.match(app.resource.text, /<title>Alpha &lt;spec&gt;<\/title>/);
   assert.match(app.resource.text, /Why &lt;first&gt;\?/);
   assert.doesNotMatch(app.resource.text, /<script/);
 });
@@ -72,4 +82,75 @@ test("long threads and a spec that grows when escaped still fit under the cap", 
   const escaped = specAppHtml("b.md", "<".repeat(300_000), [thread(1, "y".repeat(300_000))]);
   assert.ok(Buffer.byteLength(escaped) < MAX_APP_BYTES);
   assert.match(escaped, /cut to fit the chat/);
+});
+
+test("the App renders the spec as mdview does, with each card just before its block", async () => {
+  const html = (await client.callTool({ name: "show_spec", arguments: { path: "alpha.md" } })).content[1].resource.text;
+  assert.match(html, /<h1[^>]*id="alpha"[^>]*>Alpha<\/h1>/);
+  assert.match(html, /<aside class="thread open agent"><header>#1 · open · waiting on agent · line 6<\/header>.*?<\/aside><p data-block="\d+">The first paragraph\.<\/p>/s);
+  assert.match(html, /<p>Why &lt;first&gt;\?<\/p>/);
+});
+
+test("the App shows the Approved line's state, and outdated threads apart", async () => {
+  const html = (await client.callTool({ name: "show_spec", arguments: { path: "beta.md" } })).content[1].resource.text;
+  assert.match(html, /<div class="approval ticked">☑ Approved by Neil · line 3 · 1 thread on it<\/div>/);
+  const [placed, older] = html.split('<h2 class="older">On older versions</h2>');
+  assert.match(placed, /<table/);
+  assert.doesNotMatch(placed, /Reword this/);
+  assert.match(older, /<section class="thread open agent"><header>#\d+ · open · waiting on agent · outdated<\/header>/);
+  assert.match(older, /Reword this/);
+});
+
+test("the App runs no script and offers no control that writes", async () => {
+  for (const spec of ["alpha.md", "beta.md", "long.md"]) {
+    const html = (await client.callTool({ name: "show_spec", arguments: { path: spec } })).content[1].resource.text;
+    assert.match(html, /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">/);
+    assert.doesNotMatch(html, /<(script|form|button|textarea)\b/);
+    for (const input of html.match(/<input\b[^>]*>/g) ?? []) assert.match(input, /disabled="" type="checkbox"/);
+  }
+});
+
+const thread = (id, blockIndex, body, extra = {}) => ({
+  id,
+  uid: `u${id}`,
+  status: "open",
+  waitingOn: "agent",
+  state: "current",
+  lines: blockIndex === null ? null : [1, 1],
+  blockIndex,
+  quote: "",
+  messages: [{ author: "adam", authorKind: "human", body }],
+  ...extra,
+});
+
+test("the spec's raw HTML shows as text, so it can't navigate, submit, restyle or move a card", () => {
+  const text =
+    '# Raw\n\n<meta http-equiv="refresh" content="0;url=https://evil.example">\n\n<form action="https://evil.example"><button>Go</button></form>\n\n' +
+    '<base href="https://evil.example/">\n\n<style>.approval{display:none}</style>\n\nA <span data-block="1">span</span> here.\n\nThe target.\n';
+  const html = specAppHtml("raw.md", text, [thread(1, 2, "On the target")]);
+  const body = html.slice(html.indexOf("<body>"));
+  assert.doesNotMatch(body, /<(meta|form|button|base|style)\b|<span data-block/);
+  assert.match(body, /&lt;meta http-equiv=&quot;refresh&quot;/);
+  assert.match(body, /<aside class="thread open agent">.*?On the target.*?<\/aside><p data-block="2">The target\.<\/p>/s);
+});
+
+test("the Approved banner reads the box from the first real Approved line", () => {
+  const fenced = "# S\n\n```\n- [x] Approved in a code block\n```\n\n- [ ] Approved, see [x] below\n";
+  assert.match(specAppHtml("s.md", fenced, []), /<div class="approval ">☐ Approved, see \[x\] below · line 7 · 0 threads on it<\/div>/);
+});
+
+test("a thread in a table sits before the table, and the cut keeps every thread and the banner", () => {
+  const table = "# T\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
+  assert.match(specAppHtml("t.md", table, [thread(1, 2, "In a cell")]), /In a cell.*?<\/aside><div class="table-wrap"><table>/s);
+
+  const huge = `# Huge\n\n${"A paragraph of words.\n\n".repeat(20_000)}- [x] Approved by Neil\n`;
+  const many = Array.from({ length: 400 }, (_, i) => thread(i + 1, i % 50, `Thread ${i + 1} ${"x".repeat(200)}`));
+  const big = [thread(401, 1, "y".repeat(300_000)), ...many];
+  const page = specAppHtml("huge.md", huge, big);
+  assert.ok(Buffer.byteLength(page) < MAX_APP_BYTES);
+  assert.match(page, /401 unresolved threads/);
+  assert.match(page, /☑ Approved by Neil · line 40003/);
+  assert.match(page, /long messages are shortened/);
+  assert.match(page, /Thread 400 /);
+  assert.ok(page.split("A paragraph of words.").length > 2, "some of the spec is still shown");
 });
