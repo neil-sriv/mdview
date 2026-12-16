@@ -60,6 +60,8 @@ test("show_spec cuts a long spec to fit, and refuses a path outside the root", a
   assert.match(long.content[1].resource.text, /cut to fit the chat/);
   const refused = await client.callTool({ name: "show_spec", arguments: { path: "../specs/../outside.md" } });
   assert.equal(refused.isError, true);
+  const dotted = await client.callTool({ name: "show_spec", arguments: { path: "./alpha.md" } });
+  assert.equal(dotted.content[1].resource.uri, "ui://mdview/spec/alpha.md");
 });
 
 test("long threads and a spec that grows when escaped still fit under the cap", () => {
