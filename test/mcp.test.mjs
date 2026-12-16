@@ -103,11 +103,11 @@ test("thread resources and list_threads carry stable uids, and skip threads outs
 
 test("tools: no resolve, reopen or delete, and reads are marked read-only", async () => {
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((t) => t.name).sort(), ["add_thread", "approval_status", "list_specs", "list_threads", "reply", "show_spec", "suggest_resolve", "wait_for_threads"]);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ["add_thread", "approval_status", "commit_spec", "list_specs", "list_threads", "reply", "show_spec", "suggest_resolve", "wait_for_threads"]);
   for (const t of tools) {
     const reads = ["approval_status", "list_specs", "list_threads", "show_spec", "wait_for_threads"].includes(t.name);
     assert.equal(t.annotations.readOnlyHint, reads, t.name);
-    assert.equal(t.annotations.openWorldHint, false, t.name);
+    assert.equal(t.annotations.openWorldHint, t.name === "commit_spec", t.name);
     for (const field of Object.keys(t.inputSchema.properties ?? {})) assert.doesNotMatch(field, /status|human|resolve/);
   }
 });
