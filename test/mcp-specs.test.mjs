@@ -29,6 +29,12 @@ const CASES = {
   "ticked/ticked.md": [["Approved by Neil", NEIL, "Approved."]],
   "fenced/fenced.md": [["Approved by Neil", NEIL, "approved"]],
   "gone/gone.md": [["Approved by Neil", NEIL, "approved"]],
+  "rewritten/rewritten.md": [
+    ["Approved by Neil", NEIL, "approved"],
+    ["The design paragraph.", AGENT, "Is this paragraph final?"],
+  ],
+  "tickonly/tickonly.md": [],
+  "unticked/unticked.md": [["Approved by Neil", NEIL, "approved"]],
 };
 // The fenced spec's only Approved line sits in a code block, which is not an Approved line.
 const fenced = (text) => text.replace("- [ ] Approved by Neil", "```\n- [ ] Approved by Neil\n```");
@@ -55,6 +61,18 @@ before(async () => {
   // Ticking the box after the approval changes the block, so its thread is outdated and still counts.
   const ticked = path.join(root, "ticked/ticked.md");
   await fs.writeFile(ticked, (await fs.readFile(ticked, "utf8")).replace("- [ ] Approved", "- [x] Approved"));
+  // The owner rules tick the box as "- [x] Approved by Neil, <date>", which leaves the approving thread on an
+  // older version; another thread goes stale when its paragraph is rewritten.
+  const rewritten = path.join(root, "rewritten/rewritten.md");
+  await fs.writeFile(
+    rewritten,
+    (await fs.readFile(rewritten, "utf8")).replace("- [ ] Approved by Neil", "- [x] Approved by Neil, 2026-12-17").replace("The design paragraph.", "A rewritten design."),
+  );
+  const tickonly = path.join(root, "tickonly/tickonly.md");
+  await fs.writeFile(tickonly, (await fs.readFile(tickonly, "utf8")).replace("- [ ] Approved by Neil", "- [x] Approved by Neil, 2026-12-17"));
+  // A scope change unticks the box; the approval from before it no longer counts.
+  const unticked = path.join(root, "unticked/unticked.md");
+  await fs.writeFile(unticked, (await fs.readFile(unticked, "utf8")).replace("- [ ] Approved by Neil", "- [ ] Approved by Neil, again after the scope change of 2026-12-18"));
   // Deleting the Approved line after the approval leaves no line to be approved on.
   const gone = path.join(root, "gone/gone.md");
   await fs.writeFile(gone, (await fs.readFile(gone, "utf8")).replace("- [ ] Approved by Neil\n\n", ""));
@@ -101,6 +119,20 @@ test("approval_status follows the literal-approved rule on the Approved line", a
   assert.deepEqual([elsewhere.status, elsewhere.reason], ["not_approved", "no_thread"]);
   assert.match(elsewhere.approvedElsewhere, /^[0-9a-f-]{36}$/);
   assert.match(elsewhere.detail, /away from the Approved line/);
+});
+
+test("a ticked Approved line approves, and threads on older versions don't block it", async () => {
+  const rewritten = await approval("rewritten/rewritten.md");
+  assert.deepEqual([rewritten.status, rewritten.reason, rewritten.by], ["approved", "ticked", "neil"]);
+  assert.equal(rewritten.detail, 'The Approved line\'s box is ticked (line 11: "Approved by Neil, 2026-12-17").');
+  assert.match(rewritten.thread, /^[0-9a-f-]{36}$/);
+  const { docs } = (await client.callTool({ name: "list_threads", arguments: { paths: ["rewritten"], full: true } })).structuredContent;
+  assert.deepEqual(docs[0].threads.map((t) => t.state), ["outdated", "outdated"]);
+
+  const tickonly = await approval("tickonly/tickonly.md");
+  assert.deepEqual([tickonly.status, tickonly.reason, tickonly.thread], ["approved", "ticked", undefined]);
+  const unticked = await approval("unticked/unticked.md");
+  assert.deepEqual([unticked.status, unticked.reason], ["not_approved", "no_thread"]);
 });
 
 test("list_specs lists specs only, with ownership by --owner", async () => {
