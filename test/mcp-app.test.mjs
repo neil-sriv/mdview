@@ -164,6 +164,14 @@ test("task-list items draw as disabled checkboxes, and raw HTML that looks like 
   assert.match(body, /&lt;label&gt;&lt;input class=&quot;task-list-item-checkbox&quot; disabled=&quot;&quot; type=&quot;checkbox&quot;&gt; in a plain item/);
 });
 
+test("in dark mode the Approved banner, threads and code get dark backgrounds", () => {
+  const style = specAppHtml("s.md", "# S\n\n- [x] Approved\n", []).match(/<style>([\s\S]*?)<\/style>/)[1];
+  const dark = style.indexOf("@media (prefers-color-scheme:dark)");
+  // Same-specificity rules later in the sheet would win, so the dark ones come last.
+  for (const light of [".approval.ticked{background:#dafbe1}", ".thread{border:1px solid #d0d7de", "pre{padding:8px"]) assert.ok(style.indexOf(light) < dark, light);
+  assert.match(style.slice(dark), /\.approval\{background:#3b2e00\}\.approval\.ticked\{background:#0f3d1e\}/);
+});
+
 test("the Approved banner reads the box from the first real Approved line", () => {
   const fenced = "# S\n\n```\n- [x] Approved in a code block\n```\n\n- [ ] Approved, see [x] below\n";
   assert.match(specAppHtml("s.md", fenced, []), /<div class="approval ">☐ Approved, see \[x\] below · line 7 · 0 threads on it<\/div>/);
