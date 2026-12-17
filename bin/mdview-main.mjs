@@ -99,7 +99,8 @@ if (argv[0] === "comments") {
   process.exitCode = await runSpecs(argv.slice(1));
 } else if (argv[0] === "mcp") {
   const { runMcp } = await import("../lib/mcp.mjs");
-  process.exitCode = await runMcp(argv.slice(1));
+  // Exit even when a wait or a background sync still holds the event loop: the client is gone.
+  process.exit(await runMcp(argv.slice(1)));
 } else if (argv[0] === "store") {
   const { runStore } = await import("../lib/store-cli.mjs");
   process.exitCode = await runStore(argv.slice(1));
