@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
@@ -38,4 +39,28 @@ test("a store the server can't write says why, instead of a bare SQLite error", 
   const added = await client.callTool({ name: "add_thread", arguments: { path: "a.md", quote: "The design.", message: "Why?" } });
   assert.equal(added.isError, true);
   assert.match(added.content[0].text, /The comment store in .*home is read-only to this server \(.*\)\. A sandboxed client may let it write only inside the chat's workspace/);
+});
+
+function start(storeHome) {
+  const env = { ...process.env, MDVIEW_HOME: storeHome };
+  delete env.MDVIEW_URL;
+  return spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", BIN, "mcp", "--root", path.join(dir, "specs")], { env, input: "", encoding: "utf8", timeout: 10_000 });
+}
+
+test("a store folder the server can't write stops the start with the explanation", { skip: process.getuid?.() === 0 && "root writes anywhere" }, async () => {
+  const locked = path.join(dir, "locked");
+  await fs.mkdir(locked, { mode: 0o555 });
+  const run = start(locked);
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /mdview mcp: The comment store in .*locked is read-only to this server \(unable to open database file\)/);
+});
+
+test("a store that fails to open for another reason isn't blamed on a sandbox", async () => {
+  const broken = path.join(dir, "broken");
+  await fs.mkdir(broken);
+  await fs.writeFile(path.join(broken, "peanut.sqlite3"), "not a database ".repeat(200));
+  const run = start(broken);
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /file is not a database/);
+  assert.doesNotMatch(run.stderr, /read-only|sandbox/);
 });
