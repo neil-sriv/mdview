@@ -29,6 +29,7 @@ let dir;
 let vault;
 let client;
 let answer = "accept";
+let silent;
 
 const git = (...args) => execFileSync("git", args, { cwd: vault, encoding: "utf8" }).trim();
 const syncs = async () => (await fs.readFile(path.join(dir, "syncs"), "utf8").catch(() => "")).length;
@@ -65,9 +66,13 @@ before(async () => {
   client = new Client({ name: "mdview-test", version: "0" }, { capabilities: { elicitation: {} } });
   client.setRequestHandler(ElicitRequestSchema, async () => (answer === "accept" ? { action: "accept", content: { confirm: true } } : { action: answer }));
   await client.connect(new StdioClientTransport({ command: process.execPath, args: ["--disable-warning=ExperimentalWarning", BIN, ...args], env }));
+  // A client that can't show a prompt, like one that declares no elicitation.
+  silent = new Client({ name: "mdview-test-silent", version: "0" });
+  await silent.connect(new StdioClientTransport({ command: process.execPath, args: ["--disable-warning=ExperimentalWarning", BIN, ...args], env }));
 });
 
 after(async () => {
+  await silent?.close();
   await client?.close();
   await fs.rm(dir, { recursive: true, force: true });
 });
@@ -103,10 +108,12 @@ test("reads sync first and writes sync after", async () => {
 });
 
 test("commit_spec refuses a staged file outside the spec's folder, and a spec it doesn't own", async () => {
+  await fs.appendFile(path.join(vault, "specs", "kites", "kites.md"), "\nChanged.\n");
   await fs.appendFile(path.join(vault, "other.md"), "staged\n");
   git("add", "other.md");
   const refused = await call("commit_spec", { path: "kites/kites.md", message: "update" });
   git("reset", "-q", "other.md");
+  git("checkout", "--", "other.md", "specs/kites/kites.md");
   assert.equal(refused.isError, true);
   assert.match(refused.content[0].text, /outside specs\/kites\/ are staged: other\.md/);
 
@@ -118,9 +125,11 @@ test("commit_spec refuses a staged file outside the spec's folder, and a spec it
 });
 
 test("commit_spec refuses while the branch has unpushed commits", async () => {
+  await fs.appendFile(path.join(vault, "specs", "kites", "kites.md"), "\nUnpushed.\n");
   git("commit", "-q", "--allow-empty", "-m", "local only");
   const refused = await call("commit_spec", { path: "kites/kites.md", message: "update" });
   git("reset", "-q", "--soft", "HEAD~1");
+  git("checkout", "--", "specs/kites/kites.md");
   assert.match(refused.content[0].text, /commits that aren't pushed/);
 });
 
@@ -130,7 +139,8 @@ test("commit_spec stops at a declined confirmation, and at a failing pre-commit 
   answer = "decline";
   const declined = (await call("commit_spec", { path: "kites/kites.md", message: "update" })).structuredContent;
   answer = "accept";
-  assert.deepEqual(declined, { committed: false, reason: "declined" });
+  assert.deepEqual([declined.committed, declined.reason], [false, "declined"]);
+  assert.match(declined.detail, /answered decline .* confirm: "kites\/kites\.md"/);
   assert.equal(git("diff", "--cached", "--name-only"), "");
 
   const hook = path.join(vault, ".git", "hooks", "pre-commit");
@@ -154,7 +164,37 @@ test("commit_spec stops at a declined confirmation, and at a failing pre-commit 
   assert.equal(git("diff", "--cached", "--name-only"), "");
 });
 
+test("a client that can't prompt commits only with confirm naming an approved spec", async () => {
+  const kites = path.join(vault, "specs", "kites", "kites.md");
+  const head = git("rev-parse", "HEAD");
+  const silentCall = (args) => silent.callTool({ name: "commit_spec", arguments: { path: "kites/kites.md", message: "approved spec", ...args } });
+  const asked = (await silentCall({})).structuredContent;
+  assert.deepEqual([asked.committed, asked.reason], [false, "needs confirmation"]);
+  assert.match(asked.detail, /can't ask the human .* confirm: "kites\/kites\.md"/);
+  assert.match((await silentCall({ confirm: "lone/lone.md" })).content[0].text, /confirm must name the spec being committed, kites\/kites\.md/);
+  assert.match((await silentCall({ confirm: "kites/kites.md" })).content[0].text, /only an approved spec, and approval_status says no_approved_line/);
+  assert.equal(git("rev-parse", "HEAD"), head);
+
+  await fs.appendFile(kites, "\n- [x] Approved by Neil, 2026-12-17\n");
+  const done = (await silentCall({ confirm: "./kites/kites.md" })).structuredContent;
+  assert.deepEqual([done.committed, done.pushed, done.files], [true, true, ["specs/kites/kites.md"]]);
+  assert.equal(git("rev-parse", "origin/main"), done.sha);
+});
+
+test("a folder an auto-backup already committed is reported, not committed again", async () => {
+  await fs.appendFile(path.join(vault, "specs", "kites", "kites.md"), "\nBacked up.\n");
+  git("commit", "-q", "-m", "vault backup: 2026-12-17 11:21:46", "--", "specs/kites/kites.md");
+  const head = git("rev-parse", "HEAD");
+  const local = (await call("commit_spec", { path: "kites/kites.md", message: "update" })).structuredContent;
+  assert.deepEqual(local, { committed: false, reason: "already committed", sha: head, subject: "vault backup: 2026-12-17 11:21:46", pushed: false });
+  git("push", "-q");
+  const pushed = (await call("commit_spec", { path: "kites/kites.md", message: "update" })).structuredContent;
+  assert.deepEqual([pushed.reason, pushed.sha, pushed.pushed], ["already committed", head, true]);
+  assert.equal(git("rev-parse", "HEAD"), head);
+});
+
 test("commit_spec commits only the spec's folder and pushes it", async () => {
+  await fs.appendFile(path.join(vault, "specs", "kites", "kites.md"), "\nAnswered.\n");
   await fs.appendFile(path.join(vault, "other.md"), "left alone\n");
   await fs.mkdir(path.join(vault, "specs", "kites", "tails"));
   await fs.writeFile(path.join(vault, "specs", "kites", "tails", "tails.md"), SPEC);
