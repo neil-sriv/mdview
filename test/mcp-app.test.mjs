@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { APP_MIME, MAX_APP_BYTES, specAppHtml } from "../lib/mcp-app.mjs";
+import { APP_MIME, MAX_APP_BYTES, SHELL_URI, specAppHtml } from "../lib/mcp-app.mjs";
 import { openStore } from "../lib/store.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/mdview.mjs", import.meta.url));
@@ -50,28 +50,43 @@ after(async () => {
   await fs.rm(dir, { recursive: true, force: true });
 });
 
-test("show_spec returns an inline mcp-app resource under the size cap, and a text summary", async () => {
+/** The spec page show_spec points its App at, read the way the App reads it. */
+async function page(spec) {
+  const result = await client.callTool({ name: "show_spec", arguments: { path: spec } });
+  const { contents } = await client.readResource({ uri: result.structuredContent.uri });
+  assert.equal(contents[0].mimeType, APP_MIME);
+  return contents[0].text;
+}
+
+test("show_spec names its App in tools/list, and the App is a ui:// resource", async () => {
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.find((t) => t.name === "show_spec")._meta, { ui: { resourceUri: SHELL_URI } });
+  const { contents } = await client.readResource({ uri: SHELL_URI });
+  assert.equal(contents[0].mimeType, APP_MIME);
+  assert.match(contents[0].text, /resources\/read/);
+});
+
+test("show_spec returns a text summary and the page's URI, and the page fits under the size cap", async () => {
   const result = await client.callTool({ name: "show_spec", arguments: { path: "alpha.md" } });
-  const [summary, app] = result.content;
-  assert.equal(summary.type, "text");
-  assert.match(summary.text, /^Alpha <spec> \(alpha\.md\): 1 unresolved thread\n- #1 open, waiting on agent, line 6: adam: Why <first>\?$/);
-  assert.equal(app.type, "resource");
-  assert.equal(app.resource.mimeType, APP_MIME);
-  assert.equal(app.resource.uri, "ui://mdview/spec/alpha.md");
-  assert.ok(Buffer.byteLength(app.resource.text) < MAX_APP_BYTES);
-  assert.match(app.resource.text, /<title>Alpha &lt;spec&gt;<\/title>/);
-  assert.match(app.resource.text, /Why &lt;first&gt;\?/);
-  assert.doesNotMatch(app.resource.text, /<script/);
+  assert.equal(result.content.length, 1);
+  assert.match(result.content[0].text, /^Alpha <spec> \(alpha\.md\): 1 unresolved thread\n- #1 open, waiting on agent, line 6: adam: Why <first>\?$/);
+  assert.deepEqual(result.structuredContent, { path: "alpha.md", uri: "ui://mdview/spec/alpha.md", threads: 1 });
+  const html = await page("alpha.md");
+  assert.ok(Buffer.byteLength(html) < MAX_APP_BYTES);
+  assert.match(html, /<title>Alpha &lt;spec&gt;<\/title>/);
+  assert.match(html, /Why &lt;first&gt;\?/);
+  assert.doesNotMatch(html, /<script/);
 });
 
 test("show_spec cuts a long spec to fit, and refuses a path outside the root", async () => {
-  const long = await client.callTool({ name: "show_spec", arguments: { path: "long.md" } });
-  assert.ok(Buffer.byteLength(long.content[1].resource.text) < MAX_APP_BYTES);
-  assert.match(long.content[1].resource.text, /cut to fit the chat/);
+  const long = await page("long.md");
+  assert.ok(Buffer.byteLength(long) < MAX_APP_BYTES);
+  assert.match(long, /cut to fit the chat/);
   const refused = await client.callTool({ name: "show_spec", arguments: { path: "../specs/../outside.md" } });
   assert.equal(refused.isError, true);
+  await assert.rejects(client.readResource({ uri: "ui://mdview/spec/..%2Foutside.md" }));
   const dotted = await client.callTool({ name: "show_spec", arguments: { path: "./alpha.md" } });
-  assert.equal(dotted.content[1].resource.uri, "ui://mdview/spec/alpha.md");
+  assert.equal(dotted.structuredContent.uri, "ui://mdview/spec/alpha.md");
 });
 
 test("long threads and a spec that grows when escaped still fit under the cap", () => {
@@ -85,14 +100,14 @@ test("long threads and a spec that grows when escaped still fit under the cap", 
 });
 
 test("the App renders the spec as mdview does, with each card just before its block", async () => {
-  const html = (await client.callTool({ name: "show_spec", arguments: { path: "alpha.md" } })).content[1].resource.text;
+  const html = await page("alpha.md");
   assert.match(html, /<h1[^>]*id="alpha"[^>]*>Alpha<\/h1>/);
   assert.match(html, /<aside class="thread open agent"><header>#1 · open · waiting on agent · line 6<\/header>.*?<\/aside><p data-block="\d+">The first paragraph\.<\/p>/s);
   assert.match(html, /<p>Why &lt;first&gt;\?<\/p>/);
 });
 
 test("the App shows the Approved line's state, and outdated threads apart", async () => {
-  const html = (await client.callTool({ name: "show_spec", arguments: { path: "beta.md" } })).content[1].resource.text;
+  const html = await page("beta.md");
   assert.match(html, /<div class="approval ticked">☑ Approved by Neil · line 3 · 1 thread on it<\/div>/);
   const [placed, older] = html.split('<h2 class="older">On older versions</h2>');
   assert.match(placed, /<table/);
@@ -103,7 +118,7 @@ test("the App shows the Approved line's state, and outdated threads apart", asyn
 
 test("the App runs no script and offers no control that writes", async () => {
   for (const spec of ["alpha.md", "beta.md", "long.md"]) {
-    const html = (await client.callTool({ name: "show_spec", arguments: { path: spec } })).content[1].resource.text;
+    const html = await page(spec);
     assert.match(html, /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">/);
     assert.doesNotMatch(html, /<(script|form|button|textarea)\b/);
     for (const input of html.match(/<input\b[^>]*>/g) ?? []) assert.match(input, /disabled="" type="checkbox"/);

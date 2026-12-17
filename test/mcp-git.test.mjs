@@ -134,6 +134,8 @@ test("commit_spec stops at a declined confirmation, and at a failing pre-commit 
   assert.equal(git("diff", "--cached", "--name-only"), "");
 
   const hook = path.join(vault, ".git", "hooks", "pre-commit");
+  // A git with no init template makes no hooks folder.
+  await fs.mkdir(path.dirname(hook), { recursive: true });
   await fs.writeFile(hook, "#!/bin/sh\necho 'hook says no' >&2\nexit 1\n", { mode: 0o755 });
   const failed = await call("commit_spec", { path: "kites/kites.md", message: "update" });
   await fs.rm(hook);
