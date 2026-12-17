@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { runSync } from "../lib/mcp-git.mjs";
+import { backgroundSync, runSync } from "../lib/mcp-git.mjs";
 import { openStore } from "../lib/store.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/mdview.mjs", import.meta.url));
@@ -34,6 +34,15 @@ let silent;
 const git = (...args) => execFileSync("git", args, { cwd: vault, encoding: "utf8" }).trim();
 const syncs = async () => (await fs.readFile(path.join(dir, "syncs"), "utf8").catch(() => "")).length;
 const call = (name, args, options) => client.callTool({ name, arguments: args }, undefined, options);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function until(check, ms = 5000) {
+  const deadline = Date.now() + ms;
+  while (!(await check())) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${check}`);
+    await sleep(25);
+  }
+}
 
 before(async () => {
   dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "mdview-mcp-git-")));
@@ -99,12 +108,76 @@ test("a sync that runs too long, or is cancelled, is stopped", async () => {
   assert.ok(Date.now() - started < 5000);
 });
 
-test("reads sync first and writes sync after", async () => {
+test("reads and writes start a sync without waiting for it", async () => {
   const before = await syncs();
   const listed = (await call("list_threads", {})).structuredContent;
-  assert.equal(await syncs(), before + 1);
+  await until(async () => (await syncs()) === before + 1);
   await call("reply", { thread: listed.docs[0].threads[0].uid, message: "Because." });
-  assert.equal(await syncs(), before + 2);
+  await until(async () => (await syncs()) === before + 2);
+});
+
+test("a slow sync never holds up a tool call, and its failure shows on the next one", async () => {
+  const home = path.join(dir, "home");
+  const env = { ...process.env, MDVIEW_HOME: home, MDVIEW_AUTHOR: "spec-agent" };
+  delete env.MDVIEW_URL;
+  const failing = path.join(dir, "slow-fails");
+  const slowSync = `sleep 2; if [ -e ${failing} ]; then echo '{"ok":false,"error":{"message":"the remote refused the push"}}'; exit 1; fi; node ${path.join(dir, "fake-sync.mjs")} ${dir}`;
+  const slow = new Client({ name: "mdview-test-slow", version: "0" });
+  await slow.connect(new StdioClientTransport({ command: process.execPath, args: ["--disable-warning=ExperimentalWarning", BIN, "mcp", "--root", path.join(vault, "specs"), "--owner", "proj-1", "--sync", slowSync], env }));
+  try {
+    await fs.writeFile(failing, "");
+    const started = Date.now();
+    const listed = await slow.callTool({ name: "list_threads", arguments: {} });
+    const again = await slow.callTool({ name: "list_threads", arguments: {} });
+    assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`);
+    assert.equal(listed.structuredContent.syncError, undefined);
+    assert.equal(again.structuredContent.syncError, undefined);
+
+    // The sync tool joins the run under way and waits a few seconds at most for it.
+    const synced = await slow.callTool({ name: "sync", arguments: {} });
+    await fs.rm(failing);
+    assert.equal(synced.isError, true);
+    assert.match(synced.content[0].text, /the remote refused the push/);
+    const next = await slow.callTool({ name: "list_threads", arguments: {} });
+    assert.equal(next.structuredContent.syncError, "sync exited 1: the remote refused the push");
+  } finally {
+    await slow.close();
+  }
+});
+
+test("a background sync runs one at a time, runs again for calls made meanwhile, and retries a busy lock", async () => {
+  let runs = 0;
+  let busy = 1;
+  const run = async () => {
+    runs += 1;
+    await sleep(50);
+    if (busy-- > 0) throw Object.assign(new Error("sync exited 5: another sync (pid 9) holds the lock"), { exitCode: 5 });
+    return { pulled: runs };
+  };
+  const syncer = backgroundSync("unused", { run, retryMs: 100 });
+  const first = syncer.start();
+  syncer.start();
+  syncer.start();
+  assert.equal(syncer.status().running, true);
+  assert.deepEqual([(await first).ok, (await first).busy], [false, true]);
+  await until(() => runs === 2 && !syncer.status().running);
+  assert.deepEqual(syncer.status().last.result, { pulled: 2 });
+  await sleep(200);
+  assert.equal(runs, 2);
+  syncer.stop();
+
+  busy = 1;
+  runs = 0;
+  const retrying = backgroundSync("unused", { run, retryMs: 100 });
+  await retrying.start();
+  await until(() => runs === 2 && retrying.status().last.ok);
+});
+
+test("a failing sync's error carries the reason it printed on stdout", async () => {
+  const error = await runSync(`echo '{"ok":false,"error":{"type":"Refusal","message":"another sync (pid 9) holds the lock","exit_code":5}}'; exit 5`).catch((e) => e);
+  assert.equal(error.message, "sync exited 5: another sync (pid 9) holds the lock");
+  assert.equal(error.exitCode, 5);
+  await assert.rejects(runSync("echo 'plain words'; exit 2"), /sync exited 2: plain words/);
 });
 
 test("commit_spec refuses a staged file outside the spec's folder, and a spec it doesn't own", async () => {
