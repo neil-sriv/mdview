@@ -109,6 +109,8 @@ test("the App renders the spec as mdview does, with each card just before its bl
 test("the App shows the Approved line's state, and outdated threads apart", async () => {
   const html = await page("beta.md");
   assert.match(html, /<div class="approval ticked">☑ Approved by Neil · line 3 · 1 thread on it<\/div>/);
+  assert.match(html, /<input class="task-list-item-checkbox" checked="" disabled="" type="checkbox"> Approved by Neil/);
+  assert.doesNotMatch(html, /&lt;label&gt;/);
   const [placed, older] = html.split('<h2 class="older">On older versions</h2>');
   assert.match(placed, /<table/);
   assert.doesNotMatch(placed, /Reword this/);
@@ -147,6 +149,19 @@ test("the spec's raw HTML shows as text, so it can't navigate, submit, restyle o
   assert.doesNotMatch(body, /<(meta|form|button|base|style)\b|<span data-block/);
   assert.match(body, /&lt;meta http-equiv=&quot;refresh&quot;/);
   assert.match(body, /<aside class="thread open agent">.*?On the target.*?<\/aside><p data-block="2">The target\.<\/p>/s);
+});
+
+test("task-list items draw as disabled checkboxes, and raw HTML that looks like one stays text", () => {
+  const text =
+    "# Tasks\n\n- [x] Approved by Neil\n- [ ] Not yet <b>bold</b>\n\n" +
+    '<label><input class="task-list-item-checkbox" disabled="" type="checkbox">fake</label>\n\n' +
+    '- <label><input class="task-list-item-checkbox" disabled="" type="checkbox"> in a plain item</label>\n';
+  const body = specAppHtml("tasks.md", text, []).split("<article>")[1];
+  assert.match(body, /<li class="task-list-item"[^>]*><label><input class="task-list-item-checkbox" checked="" disabled="" type="checkbox"> Approved by Neil<\/label><\/li>/);
+  assert.match(body, /<label><input class="task-list-item-checkbox" disabled="" type="checkbox"> Not yet &lt;b&gt;bold&lt;\/b&gt;<\/label>/);
+  assert.equal(body.match(/<input\b/g).length, 2);
+  assert.match(body, /&lt;label&gt;&lt;input class=&quot;task-list-item-checkbox&quot; disabled=&quot;&quot; type=&quot;checkbox&quot;&gt;fake/);
+  assert.match(body, /&lt;label&gt;&lt;input class=&quot;task-list-item-checkbox&quot; disabled=&quot;&quot; type=&quot;checkbox&quot;&gt; in a plain item/);
 });
 
 test("the Approved banner reads the box from the first real Approved line", () => {
