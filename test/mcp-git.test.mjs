@@ -139,7 +139,7 @@ test("commit_spec stops at a declined confirmation, and at a failing pre-commit 
   answer = "decline";
   const declined = (await call("commit_spec", { path: "kites/kites.md", message: "update" })).structuredContent;
   answer = "accept";
-  assert.deepEqual([declined.committed, declined.reason], [false, "declined"]);
+  assert.deepEqual([declined.committed, declined.reason], [false, "needs confirmation"]);
   assert.match(declined.detail, /answered decline .* confirm: "kites\/kites\.md"/);
   assert.equal(git("diff", "--cached", "--name-only"), "");
 
