@@ -15,7 +15,7 @@ const USAGE = `Usage: mdview [file-or-folder] [options]
 
 Opens a Markdown file or folder in a local reader. "mdview comments --help"
 lists the verbs agents use to read and answer comments. "mdview mcp --help"
-serves the same loop to an MCP client over stdio. "mdview specs --help"
+serves the same loop to an MCP client over stdio or HTTP. "mdview specs --help"
 lists and edits specs on the Worker. "mdview store --help" exports the Mac
 comment store and loads it into the Worker.
 
