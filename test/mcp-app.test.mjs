@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { APP_MIME, MAX_APP_BYTES, SHELL_URI, specAppHtml } from "../lib/mcp-app.mjs";
+import { APP_MIME, APP_TOOLS, MAX_APP_BYTES, PAGE_TOOL, SHELL_URI, specAppHtml } from "../lib/mcp-app.mjs";
 import { openStore } from "../lib/store.mjs";
 
 const BIN = fileURLToPath(new URL("../bin/mdview.mjs", import.meta.url));
@@ -89,6 +89,44 @@ test("show_spec cuts a long spec to fit, and refuses a path outside the root", a
   assert.equal(dotted.structuredContent.uri, "ui://mdview/spec/alpha.md");
 });
 
+test("spec_page is a read-only tool only the App sees, and returns the same page as resources/read", async () => {
+  const { tools } = await client.listTools();
+  const tool = tools.find((t) => t.name === PAGE_TOOL);
+  assert.deepEqual(tool._meta, { ui: { visibility: ["app"] } });
+  assert.equal(tool.annotations.readOnlyHint, true);
+  for (const spec of ["alpha.md", "beta.md"]) {
+    const byPath = await client.callTool({ name: PAGE_TOOL, arguments: { path: spec } });
+    const uri = `ui://mdview/spec/${spec}`;
+    assert.deepEqual(byPath.structuredContent, { path: spec, uri, threads: spec === "alpha.md" ? 1 : 2 });
+    assert.equal(byPath.content.length, 1);
+    assert.equal(byPath.content[0].text, await page(spec));
+    const byUri = await client.callTool({ name: PAGE_TOOL, arguments: { uri } });
+    assert.equal(byUri.content[0].text, byPath.content[0].text);
+  }
+});
+
+test("spec_page's whole result fits under the App's tool-result cap, and it refuses what show_spec refuses", async () => {
+  const long = await client.callTool({ name: PAGE_TOOL, arguments: { path: "long.md" } });
+  assert.ok(Buffer.byteLength(JSON.stringify(long)) < MAX_APP_BYTES);
+  assert.match(long.content[0].text, /cut to fit the chat/);
+  const quoted = specAppHtml("q.md", `# Q\n\n${'"quoted" \\ line\n'.repeat(40_000)}`, []);
+  assert.ok(Buffer.byteLength(JSON.stringify({ content: [{ type: "text", text: quoted }] })) < MAX_APP_BYTES);
+  for (const args of [{ path: "../outside.md" }, { uri: "ui://mdview/spec/..%2Foutside.md" }, { uri: "spec://alpha.md" }, {}, { path: "missing.md" }]) {
+    const refused = await client.callTool({ name: PAGE_TOOL, arguments: args });
+    assert.equal(refused.isError, true, JSON.stringify(args));
+  }
+});
+
+test("the App loads its page with tools/call, falls back to resources/read, and calls no tool that approves, resolves or commits", async () => {
+  const { contents } = await client.readResource({ uri: SHELL_URI });
+  const shell = contents[0].text;
+  assert.match(shell, /<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">/);
+  assert.ok(shell.indexOf('request("tools/call"') < shell.indexOf('request("resources/read"'));
+  assert.deepEqual(APP_TOOLS, ["spec_page", "add_thread", "reply", "suggest_resolve"]);
+  assert.match(shell, /const TOOLS = \["spec_page","add_thread","reply","suggest_resolve"\];/);
+  assert.doesNotMatch(shell, /commit_spec|approval_status|resolve_thread|<form\b/);
+});
+
 test("long threads and a spec that grows when escaped still fit under the cap", () => {
   const thread = (id, body) => ({ id, uid: `u${id}`, status: "open", waitingOn: "agent", lines: [1, 1], quote: "", messages: [{ author: "adam", authorKind: "human", body }] });
   const many = specAppHtml("a.md", "# A\n", Array.from({ length: 400 }, (_, i) => thread(i + 1, "z".repeat(800))));
@@ -102,7 +140,7 @@ test("long threads and a spec that grows when escaped still fit under the cap", 
 test("the App renders the spec as mdview does, with each card just before its block", async () => {
   const html = await page("alpha.md");
   assert.match(html, /<h1[^>]*id="alpha"[^>]*>Alpha<\/h1>/);
-  assert.match(html, /<aside class="thread open agent"><header>#1 · open · waiting on agent · line 6<\/header>.*?<\/aside><p data-block="\d+">The first paragraph\.<\/p>/s);
+  assert.match(html, /<aside class="thread open agent" data-uid="[^"]+" data-id="1"><header>#1 · open · waiting on agent · line 6<\/header>.*?<\/aside><p data-block="\d+">The first paragraph\.<\/p>/s);
   assert.match(html, /<p>Why &lt;first&gt;\?<\/p>/);
 });
 
@@ -114,7 +152,7 @@ test("the App shows the Approved line's state, and outdated threads apart", asyn
   const [placed, older] = html.split('<h2 class="older">On older versions</h2>');
   assert.match(placed, /<table/);
   assert.doesNotMatch(placed, /Reword this/);
-  assert.match(older, /<section class="thread open agent"><header>#\d+ · open · waiting on agent · outdated<\/header>/);
+  assert.match(older, /<section class="thread open agent" data-uid="[^"]+" data-id="\d+"><header>#\d+ · open · waiting on agent · outdated<\/header>/);
   assert.match(older, /Reword this/);
 });
 
@@ -148,7 +186,7 @@ test("the spec's raw HTML shows as text, so it can't navigate, submit, restyle o
   const body = html.slice(html.indexOf("<body>"));
   assert.doesNotMatch(body, /<(meta|form|button|base|style)\b|<span data-block/);
   assert.match(body, /&lt;meta http-equiv=&quot;refresh&quot;/);
-  assert.match(body, /<aside class="thread open agent">.*?On the target.*?<\/aside><p data-block="2">The target\.<\/p>/s);
+  assert.match(body, /<aside class="thread open agent" data-uid="u1" data-id="1">.*?On the target.*?<\/aside><p data-block="2">The target\.<\/p>/s);
 });
 
 test("task-list items draw as disabled checkboxes, and raw HTML that looks like one stays text", () => {

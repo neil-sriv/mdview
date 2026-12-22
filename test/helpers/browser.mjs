@@ -33,21 +33,21 @@ export async function until(check, { timeout = WAIT_MS, what = "condition" } = {
  * first use and shares it, closed after the file's tests. A file whose tests
  * are all filtered out never launches one, and so never waits on it.
  */
-export function sharedChrome() {
+export function sharedChrome({ args = [] } = {}) {
   let launching;
   after(async () => {
     if (launching) await (await launching).close();
   });
-  return () => (launching ??= launchChrome());
+  return () => (launching ??= launchChrome({ args }));
 }
 
-/** Starts a headless Chrome with a throwaway profile. */
-export async function launchChrome() {
+/** Starts a headless Chrome with a throwaway profile, and any extra command-line `args`. */
+export async function launchChrome({ args = [] } = {}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "mdview-chrome-"));
   // Its own process group, so close() can stop Chrome's helper processes along with it.
   const proc = spawn(
     CHROME,
-    ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "about:blank"],
+    ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", ...args, "about:blank"],
     { stdio: "ignore", detached: true },
   );
   // Chrome writes the port it picked to DevToolsActivePort in the profile.
